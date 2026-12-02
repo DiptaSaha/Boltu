@@ -6,7 +6,9 @@ from datetime import datetime
 from pathlib import Path
 
 import pyperclip
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from boltu import __author__, __github_url__, __repo_url__, __version__
 
 from boltu.core.config import (
     DIRECTION_LABELS,
@@ -70,6 +72,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._pages.addWidget(self._build_style_page())
         self._pages.addWidget(self._build_engine_page())
         self._pages.addWidget(self._build_hotkeys_page())
+        self._pages.addWidget(self._build_creator_page())
         right_layout.addWidget(self._pages)
 
         shell.addWidget(right_wrap, stretch=1)
@@ -108,6 +111,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             ("🎨  Style & Tone", 1),
             ("⚡  Engine & Models", 2),
             ("⌨️  Hotkeys & PC Setup", 3),
+            ("👤  Creator & About", 4),
         ]
         for idx, (label, page_idx) in enumerate(nav_items):
             btn = QtWidgets.QPushButton(label, objectName="NavBtn")
@@ -119,6 +123,26 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             layout.addWidget(btn)
 
         layout.addStretch()
+
+        # Highlighted Author card inside left sidebar
+        author_card = QtWidgets.QFrame(objectName="ChecklistCard")
+        author_card.setStyleSheet(
+            "QFrame#ChecklistCard { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, "
+            "stop:0 #1D1830, stop:1 #121820); border: 1px solid #3A315A; border-radius: 12px; }"
+        )
+        a_lay = QtWidgets.QVBoxLayout(author_card)
+        a_lay.setContentsMargins(12, 10, 12, 10)
+        a_lay.setSpacing(4)
+        a_lay.addWidget(QtWidgets.QLabel("CREATED BY", objectName="SectionTitle"))
+        name_lbl = QtWidgets.QLabel(__author__)
+        name_lbl.setStyleSheet("font-size: 13px; font-weight: 700; color: #FFFFFF;")
+        git_btn = QtWidgets.QPushButton("github.com/DiptaSaha ↗", objectName="GhostBtn")
+        git_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        git_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(__github_url__)))
+        a_lay.addWidget(name_lbl)
+        a_lay.addWidget(git_btn)
+        layout.addWidget(author_card)
+        layout.addSpacing(4)
 
         # Bottom dark status checklist card (mirrors reference layout)
         chk_card = QtWidgets.QFrame(objectName="ChecklistCard")
@@ -483,6 +507,76 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         btn.clicked.connect(self._emit_saved_config)
         save_row.addWidget(btn)
         layout.addLayout(save_row)
+        layout.addStretch()
+        return page
+
+    def _build_creator_page(self) -> QtWidgets.QWidget:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        layout.setSpacing(16)
+
+        hero = QtWidgets.QFrame(objectName="HeroBanner")
+        h_lay = QtWidgets.QHBoxLayout(hero)
+        h_lay.setContentsMargins(24, 22, 24, 22)
+        h_lay.setSpacing(18)
+
+        logo = QtWidgets.QLabel()
+        pix = load_logo_pixmap(64)
+        if not pix.isNull():
+            logo.setPixmap(pix)
+            h_lay.addWidget(logo)
+
+        text_col = QtWidgets.QVBoxLayout()
+        text_col.setSpacing(4)
+        badge = QtWidgets.QLabel("PROJECT AUTHOR & MAINTAINER", objectName="SectionTitle")
+        author_title = QtWidgets.QLabel(__author__)
+        author_title.setStyleSheet("font-size: 22px; font-weight: 800; color: #FFFFFF;")
+        tagline = QtWidgets.QLabel(
+            f"Creator of Boltu (v{__version__}) — Free, privacy-first Bangla ↔ English voice bridge for everyone.",
+            objectName="MutedLabel",
+        )
+        tagline.setWordWrap(True)
+        text_col.addWidget(badge)
+        text_col.addWidget(author_title)
+        text_col.addWidget(tagline)
+        h_lay.addLayout(text_col, stretch=1)
+        layout.addWidget(hero)
+
+        links_card = QtWidgets.QFrame(objectName="Card")
+        l_lay = QtWidgets.QVBoxLayout(links_card)
+        l_lay.setContentsMargins(20, 18, 20, 18)
+        l_lay.setSpacing(12)
+        l_lay.addWidget(QtWidgets.QLabel("OPEN-SOURCE LINKS", objectName="SectionTitle"))
+
+        gh_row = QtWidgets.QHBoxLayout()
+        gh_lbl = QtWidgets.QLabel(f"GitHub Profile:  {__github_url__}")
+        gh_btn = QtWidgets.QPushButton("Open GitHub Profile ↗", objectName="PrimaryAction")
+        gh_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(__github_url__)))
+        gh_row.addWidget(gh_lbl, stretch=1)
+        gh_row.addWidget(gh_btn)
+        l_lay.addLayout(gh_row)
+
+        repo_row = QtWidgets.QHBoxLayout()
+        repo_lbl = QtWidgets.QLabel(f"Boltu Repository:  {__repo_url__}")
+        repo_btn = QtWidgets.QPushButton("View Repository & Star ⭐")
+        repo_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(__repo_url__)))
+        repo_row.addWidget(repo_lbl, stretch=1)
+        repo_row.addWidget(repo_btn)
+        l_lay.addLayout(repo_row)
+        layout.addWidget(links_card)
+
+        info_card = QtWidgets.QFrame(objectName="Card")
+        i_lay = QtWidgets.QVBoxLayout(info_card)
+        i_lay.setContentsMargins(20, 16, 20, 16)
+        i_lay.addWidget(QtWidgets.QLabel("ABOUT BOLTU", objectName="SectionTitle"))
+        about_lbl = QtWidgets.QLabel(
+            "Built to help Bangla & English speakers communicate effortlessly on Slack, WhatsApp, Email, and Desktop "
+            "without subscription fees or saving voice recordings to disk. Licensed under MIT.",
+            objectName="MutedLabel",
+        )
+        about_lbl.setWordWrap(True)
+        i_lay.addWidget(about_lbl)
+        layout.addWidget(info_card)
         layout.addStretch()
         return page
 

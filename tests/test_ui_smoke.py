@@ -54,6 +54,7 @@ def test_ui_components_construct_cleanly() -> None:
     hud.close()
 
     studio = BoltuStudioWindow(cfg, hw)
+    assert studio._pages.count() == 5
     studio.show_translation("হ্যালো", "Hello.", "bn_to_en", 120)
     assert studio._output_box.toPlainText() == "Hello."
     studio.close()

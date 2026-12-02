@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from boltu import __version__
+from boltu import __author__, __version__
 from boltu.system.installer import install_from_archive, installed_dir
 from boltu.system.single_instance import stop_existing_instance
 from boltu.ui.assets import load_app_icon, load_logo_pixmap
@@ -78,7 +78,7 @@ class BoltuSetupWizard(QtWidgets.QDialog):
         title_col = QtWidgets.QVBoxLayout()
         title_col.setSpacing(2)
         title = QtWidgets.QLabel(f"Install Boltu v{__version__}", objectName="PageTitle")
-        sub = QtWidgets.QLabel("Bangla ↔ English Voice Bridge for Windows", objectName="MutedLabel")
+        sub = QtWidgets.QLabel(f"Bangla ↔ English Voice Bridge • by {__author__}", objectName="MutedLabel")
         title_col.addWidget(title)
         title_col.addWidget(sub)
         hdr.addLayout(title_col)

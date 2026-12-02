@@ -12,6 +12,7 @@ Hold **`Right Alt`** anywhere, speak naturally in **Bangla** (or *Banglish*) or 
 * **Dual Engines (100% Free):** Instant **Google Speech + Google Translate** online mode (zero setup) + **Offline Local (Faster-Whisper + NLLB-200)** for both CPU laptops & NVIDIA GPUs.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
+[![Author](https://img.shields.io/badge/Author-Dipta%20Saha-7B5CFF.svg)](https://github.com/DiptaSaha)
 [![Python](https://img.shields.io/badge/Python-3.10%20--%203.14-3B82F6.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-06B6D4.svg)](#installation)
 [![Hardware](https://img.shields.io/badge/Compute-CPU%20(int8)%20%7C%20NVIDIA%20CUDA%20(float16)-8B5CF6.svg)](#hardware--model-guide)
@@ -252,6 +253,14 @@ pip-audit -r requirements.txt
 * [x] Floating animated waveform HUD, app-aware tones, & RAM-only privacy
 * [ ] Optional user-supplied Cloud API plug-in (`Groq` / `Gemini` via OS Keyring) implementing [`BaseCloudProvider`](src/boltu/engines/cloud_stub.py)
 * [ ] Prebuilt signed Windows `.exe` installer via GitHub Releases
+
+---
+
+## 👤 Author & Credits
+
+Created and maintained by **[Dipta Saha](https://github.com/DiptaSaha)**  
+* **GitHub Profile:** [github.com/DiptaSaha](https://github.com/DiptaSaha)
+* **Project Repository:** [github.com/DiptaSaha/Boltu](https://github.com/DiptaSaha/Boltu)
 
 ---
 
