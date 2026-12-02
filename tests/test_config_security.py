@@ -81,6 +81,8 @@ def test_config_migrates_deprecated_keys_safely(tmp_path: Path) -> None:
     loaded = ConfigManager(cfg_path).load()
     assert loaded.whisper_model == "base"
     assert loaded.hotkey_primary == "<alt_r>"
+    assert loaded.auto_start_windows is True
+    assert loaded.hud_x is None and loaded.hud_y is None
 
 
 def test_config_rejects_oversized_file(tmp_path: Path) -> None:

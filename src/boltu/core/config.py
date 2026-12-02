@@ -83,6 +83,10 @@ class BoltuConfig(BaseModel):
     auto_paste: bool = True
     restore_clipboard: bool = True
     always_show_hud: bool = True
+    hud_x: int | None = None
+    hud_y: int | None = None
+    auto_start_windows: bool = True
+    prompted_pc_install: bool = False
     save_history_to_disk: bool = False
     max_recording_seconds: int = Field(default=90, ge=5, le=120)
     cpu_threads: int = Field(default=0, ge=0, le=64)

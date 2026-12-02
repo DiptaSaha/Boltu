@@ -31,7 +31,8 @@ Most voice-dictation apps either cost monthly subscriptions, send your private o
 | 🌐 **Online Fast + Offline Backup** | **Google Speech + Google Translate** (instant, 0-setup) OR **100% Offline** (`Faster-Whisper` + `NLLB-200`) |
 | ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Right Alt`** while speaking (suppressed cleanly so it never triggers app menus or collides with `Caps Lock` / `Ctrl+Alt` shortcuts) |
 | ⚡ **Universal Hardware Support** | Offline mode auto-detects **NVIDIA CUDA (`float16`)** and **CPU-only laptops (`int8`)** |
-| 🌊 **Dynamic Floating Dock HUD** | Compact bottom capsule that expands into a glowing 16-bar equalizer while speaking |
+| 🌊 **Slim Hover-to-Expand Bar** | Ultra-compact floating pill when idle; **hover** to reveal controls and **drag anywhere** on screen (position saved automatically) |
+| 🖥️ **1-Click PC Install & Auto-Start** | Installs to `%LOCALAPPDATA%\Programs\Boltu`, creates Start Menu & Desktop shortcuts, and launches quietly at Windows startup |
 | 🔒 **Zero-Disk Audio & Hygiene** | Microphone audio stays strictly in **RAM** (never saved as `.wav`), strips control chars, and restores clipboard |
 
 ---
@@ -143,10 +144,11 @@ $env:PYTHONPATH = "src"
 
 ---
 
-### 3️⃣ Using Boltu Studio & System Tray
+### 3️⃣ Using Boltu Studio, Floating Bar & PC Auto-Start
 
-* **Voice Studio Tab:** Test both directions with one-click microphone buttons, view **Original Transcript** vs **Translated Output** side-by-side, inspect latency (`ms`), and double-click any **RAM-Only Session History** entry to copy it again.
-* **System Tray Icon:** Minimized cleanly to the Windows notification area — right-click anytime to open Studio, toggle the Floating HUD, trigger dictation, or quit.
+* **1-Click Permanent PC Install:** When you run `Boltu.exe` from `Downloads`, Boltu prompts to install itself into `%LOCALAPPDATA%\Programs\Boltu\Boltu.exe`, add **Start Menu & Desktop shortcuts**, and enable **Windows Auto-Start (`--minimized`)** so it is always ready when your PC boots.
+* **Slim Hover-to-Expand Floating Bar:** Sits discreetly on screen (`78×16 px`). **Hover** over it to reveal the mode switcher, mic button, and Studio shortcut—and **drag it anywhere** on any monitor; Boltu saves your preferred position automatically!
+* **System Tray Icon:** Minimized cleanly to the Windows notification area — right-click anytime to open Studio, toggle the Floating Bar, switch modes, or quit.
 
 ---
 

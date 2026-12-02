@@ -20,6 +20,7 @@ from boltu.core.security import ALLOWED_WHISPER_MODELS
 from boltu.engines.nllb_translator import is_nllb_model_cached
 from boltu.engines.whisper_asr import is_whisper_model_cached
 from boltu.system.hotkeys import HOTKEY_PRESETS
+from boltu.system.installer import is_frozen_exe, is_installed_on_pc, is_running_from_installed_location
 from boltu.ui.assets import load_app_icon, load_logo_pixmap
 
 
@@ -31,6 +32,9 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
     stop_requested = QtCore.Signal()
     toggle_hud_requested = QtCore.Signal()
     download_models_requested = QtCore.Signal()
+    install_pc_requested = QtCore.Signal()
+    uninstall_pc_requested = QtCore.Signal()
+    reset_hud_pos_requested = QtCore.Signal()
     config_saved = QtCore.Signal(object)
 
     def __init__(self, config: BoltuConfig, hardware: HardwareProfile) -> None:
@@ -103,7 +107,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             ("🏠  Home", 0),
             ("🎨  Style & Tone", 1),
             ("⚡  Engine & Models", 2),
-            ("⌨️  Hotkeys & Privacy", 3),
+            ("⌨️  Hotkeys & PC Setup", 3),
         ]
         for idx, (label, page_idx) in enumerate(nav_items):
             btn = QtWidgets.QPushButton(label, objectName="NavBtn")
@@ -151,9 +155,13 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             top.addWidget(pill)
 
         top.addStretch()
+        self._install_top_btn = QtWidgets.QPushButton("Install to PC", objectName="PrimaryAction")
+        self._install_top_btn.clicked.connect(self.install_pc_requested.emit)
+        self._install_top_btn.setVisible(is_frozen_exe() and not is_running_from_installed_location())
         self._engine_pill = QtWidgets.QLabel(self._engine_label(self._config.engine_mode), objectName="BadgePill")
         dock_btn = QtWidgets.QPushButton("Floating Dock")
         dock_btn.clicked.connect(self.toggle_hud_requested.emit)
+        top.addWidget(self._install_top_btn)
         top.addWidget(self._engine_pill)
         top.addWidget(dock_btn)
         return top
@@ -438,8 +446,11 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._restore_cb_chk = QtWidgets.QCheckBox("Restore previous clipboard after pasting")
         self._restore_cb_chk.setChecked(self._config.restore_clipboard)
 
-        self._always_hud_chk = QtWidgets.QCheckBox("Keep compact Floating Dock visible on screen")
+        self._always_hud_chk = QtWidgets.QCheckBox("Keep slim hover-to-expand Floating Bar visible on screen")
         self._always_hud_chk.setChecked(self._config.always_show_hud)
+
+        self._autostart_chk = QtWidgets.QCheckBox("Start Boltu automatically when Windows turns on (minimized)")
+        self._autostart_chk.setChecked(self._config.auto_start_windows)
 
         self._max_sec_spin = QtWidgets.QSpinBox()
         self._max_sec_spin.setRange(5, 120)
@@ -453,8 +464,25 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         form.addRow("", self._autopaste_chk)
         form.addRow("", self._restore_cb_chk)
         form.addRow("", self._always_hud_chk)
+        form.addRow("", self._autostart_chk)
         form.addRow("Max Recording (sec):", self._max_sec_spin)
         layout.addWidget(card)
+
+        pc_card = QtWidgets.QFrame(objectName="Card")
+        pc_lay = QtWidgets.QHBoxLayout(pc_card)
+        pc_lay.setContentsMargins(18, 14, 18, 14)
+        self._pc_install_status = QtWidgets.QLabel(self._pc_status_text(), objectName="MutedLabel")
+        self._pc_install_btn = QtWidgets.QPushButton("Install / Update on PC")
+        self._pc_install_btn.clicked.connect(self.install_pc_requested.emit)
+        self._pc_uninstall_btn = QtWidgets.QPushButton("Uninstall", objectName="GhostBtn")
+        self._pc_uninstall_btn.clicked.connect(self.uninstall_pc_requested.emit)
+        reset_pos_btn = QtWidgets.QPushButton("Reset Bar Position", objectName="GhostBtn")
+        reset_pos_btn.clicked.connect(self.reset_hud_pos_requested.emit)
+        pc_lay.addWidget(self._pc_install_status, stretch=1)
+        pc_lay.addWidget(reset_pos_btn)
+        pc_lay.addWidget(self._pc_install_btn)
+        pc_lay.addWidget(self._pc_uninstall_btn)
+        layout.addWidget(pc_card)
 
         save_row = QtWidgets.QHBoxLayout()
         save_row.addStretch()
@@ -517,6 +545,10 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
                 auto_paste=self._autopaste_chk.isChecked(),
                 restore_clipboard=self._restore_cb_chk.isChecked(),
                 always_show_hud=self._always_hud_chk.isChecked(),
+                hud_x=self._config.hud_x,
+                hud_y=self._config.hud_y,
+                auto_start_windows=self._autostart_chk.isChecked(),
+                prompted_pc_install=self._config.prompted_pc_install,
                 save_history_to_disk=False,
                 max_recording_seconds=self._max_sec_spin.value(),
                 cpu_threads=self._config.cpu_threads,
@@ -540,6 +572,19 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._hero_title.setText(f"Hold {hk_lbl} anywhere to speak")
         self._right_hk_lbl.setText(f"Speak: Hold {hk_lbl}")
         self._right_sw_lbl.setText(f"Switch Mode: {sw_lbl}")
+
+    @staticmethod
+    def _pc_status_text() -> str:
+        if is_installed_on_pc():
+            return "PC Setup: Installed (Start Menu + Programs\\Boltu)"
+        if is_frozen_exe():
+            return "PC Setup: Running portable — click Install to save permanently on PC"
+        return "PC Setup: Running from Python source"
+
+    def refresh_pc_status(self) -> None:
+        self._pc_install_status.setText(self._pc_status_text())
+        self._install_top_btn.setVisible(is_frozen_exe() and not is_running_from_installed_location())
+        self._pc_uninstall_btn.setEnabled(is_installed_on_pc())
 
     def set_recording_state(self, recording: bool, status_message: str) -> None:
         self._btn_test_speak.setVisible(not recording)

@@ -30,9 +30,11 @@ def test_ui_components_construct_cleanly() -> None:
 
     hud = FloatingHUD()
     hud.set_metadata("bn_to_en", hw.badge_text, "Slack")
+    hud.set_saved_position(120, 120)
     hud.update_levels([0.3] * 16)
     hud.set_state("listening", "Listening...")
     hud.set_state("done", "Hello world", auto_hide_ms=0)
+    hud.set_state("ready", "Ready")
     hud.close()
 
     studio = BoltuStudioWindow(cfg, hw)
