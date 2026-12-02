@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🎙️ Boltu
+<img src="src/boltu/assets/boltu-logo-animated.svg" width="118" alt="Boltu Animated Logo" />
+
+# Boltu
 
 ### **Offline-First, Privacy-Hardened Bangla ↔ English Voice-to-Text Bridge for Windows**
 
@@ -185,25 +187,44 @@ Boltu is built from the ground up with defensive engineering practices:
 
 ## 📦 Building a Standalone Windows `.exe`
 
-To package **Boltu** as a double-clickable Windows executable (`dist\Boltu\Boltu.exe`) using **PyInstaller**:
+Anyone can package **Boltu** into a single portable Windows executable (`dist\Boltu.exe`) with the bundled icon and assets.
+
+### Option A — One-Click Build Script (Recommended)
 
 ```powershell
 .\.venv\Scripts\activate
-pip install pyinstaller
+pip install -r requirements-dev.txt
+.\build_exe.bat
+```
 
-pyinstaller --noconfirm --windowed --name Boltu `
+### Option B — Manual PyInstaller Build
+
+```powershell
+.\.venv\Scripts\activate
+pip install -r requirements-dev.txt
+
+python -c "from PIL import Image; img = Image.open('src/boltu/assets/boltu-logo-256.png').convert('RGBA'); img.save('src/boltu/assets/boltu.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+
+pyinstaller --noconfirm --clean --onefile --windowed `
+  --name Boltu `
+  --icon src\boltu\assets\boltu.ico `
   --paths src `
+  --add-data "src\boltu\assets;boltu\assets" `
   --collect-all faster_whisper `
   --collect-all ctranslate2 `
   --collect-all sounddevice `
   --collect-all tokenizers `
+  --collect-all onnxruntime `
   --hidden-import pynput.keyboard._win32 `
   --hidden-import pynput.mouse._win32 `
   src\boltu\__main__.py
 ```
 
-> [!TIP]
-> Distribute the generated `dist\Boltu\` folder as a `.zip` (recommended for fast startup) or add `--onefile` for a single portable executable. Models are still downloaded once into `%LOCALAPPDATA%\Boltu\models` on first launch so the executable stays lightweight.
+### How the `.exe` Works
+
+1. **Zero Python Needed:** `dist\Boltu.exe` bundles Python, PySide6 UI, `faster-whisper`, `ctranslate2`, audio drivers, and the custom SVG/PNG/ICO brand assets into a single portable executable.
+2. **First-Run Model Setup:** To keep `Boltu.exe` lightweight (~143 MB instead of several gigabytes), AI models are **not** embedded inside the `.exe`. On first launch, open **`Hardware & Models`**, click **`Download / Verify Offline Models`**, and they are saved locally in `%LOCALAPPDATA%\Boltu\models`.
+3. **Offline Forever After:** Enable **`Strict Offline Lock`** and click **`Save & Apply Settings`**. Moving `Boltu.exe` anywhere on your PC keeps your settings and cached models intact.
 
 ---
 

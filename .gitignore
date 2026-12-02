@@ -8,6 +8,7 @@ __pycache__/
 .eggs/
 build/
 dist/
+*.spec
 
 # Local Models & Hugging Face Cache (never commit multi-hundred MB binaries)
 models/

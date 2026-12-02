@@ -7,6 +7,7 @@ import math
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from boltu.core.config import DirectionMode
+from boltu.ui.assets import load_logo_pixmap
 from boltu.ui.theme import PALETTE
 
 
@@ -27,7 +28,9 @@ class FloatingHUD(QtWidgets.QWidget):
         )
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setFixedSize(410, 62)
+        self.setFixedSize(442, 62)
+
+        self._logo_pixmap = load_logo_pixmap(28)
 
         self._state: str = "ready"  # ready | listening | translating | done | error
         self._direction: DirectionMode = "bn_to_en"
@@ -116,7 +119,7 @@ class FloatingHUD(QtWidgets.QWidget):
         return QtGui.QColor(PALETTE["accent_bn_en"])
 
     def _direction_rect(self) -> QtCore.QRect:
-        return QtCore.QRect(12, 13, 82, 36)
+        return QtCore.QRect(46, 13, 82, 36)
 
     def _action_rect(self) -> QtCore.QRect:
         return QtCore.QRect(self.width() - 44, 15, 32, 32)
@@ -135,6 +138,10 @@ class FloatingHUD(QtWidgets.QWidget):
         painter.setPen(border_pen)
         painter.drawRoundedRect(outer, 28, 28)
 
+        # Bundled Boltu brand mascot icon
+        if not self._logo_pixmap.isNull():
+            painter.drawPixmap(12, 17, self._logo_pixmap)
+
         # Direction badge (clickable)
         dir_rect = self._direction_rect()
         dir_fill = QtGui.QColor(accent)
@@ -150,7 +157,7 @@ class FloatingHUD(QtWidgets.QWidget):
         painter.drawText(dir_rect, QtCore.Qt.AlignmentFlag.AlignCenter, dir_label)
 
         # Middle area: Live 16-bar waveform or status caption
-        wave_x = 106
+        wave_x = 138
         wave_w = 112
         if self._state in ("listening", "translating"):
             bar_w = 4
@@ -173,7 +180,7 @@ class FloatingHUD(QtWidgets.QWidget):
             painter.setPen(QtGui.QColor("#94A3B8"))
             painter.drawText(meta_rect.adjusted(0, 20, 0, 0), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, f"{self._tone_label} • {self._hardware_badge}")
         else:
-            msg_rect = QtCore.QRect(104, 10, 250, 42)
+            msg_rect = QtCore.QRect(138, 10, 250, 42)
             painter.setFont(QtGui.QFont("Segoe UI", 9, QtGui.QFont.Weight.DemiBold))
             painter.setPen(QtGui.QColor("#E2E8F0"))
             elided = painter.fontMetrics().elidedText(self._status_text, QtCore.Qt.TextElideMode.ElideRight, msg_rect.width())

@@ -2,38 +2,14 @@
 
 from __future__ import annotations
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
-from boltu.ui.theme import PALETTE
+from boltu.ui.assets import create_tray_icon_with_badge
 
 
-def create_tray_icon(state: str = "idle") -> QtGui.QIcon:
-    """Render a crisp vector tray icon without requiring external .ico binaries."""
-    pixmap = QtGui.QPixmap(64, 64)
-    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
-    painter = QtGui.QPainter(pixmap)
-    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-
-    color_hex = {
-        "idle": PALETTE["accent_bn_en"],
-        "listening": "#06B6D4",
-        "translating": PALETTE["accent_warn"],
-        "error": PALETTE["accent_danger"],
-    }.get(state, PALETTE["accent_bn_en"])
-
-    painter.setBrush(QtGui.QColor("#0F172A"))
-    painter.setPen(QtGui.QPen(QtGui.QColor(color_hex), 4))
-    painter.drawEllipse(4, 4, 56, 56)
-
-    # Stylized sound bars representing Boltu voice bridge
-    painter.setBrush(QtGui.QColor(color_hex))
-    painter.setPen(QtCore.Qt.PenStyle.NoPen)
-    bars = [(18, 24, 6, 16), (29, 16, 6, 32), (40, 22, 6, 20)]
-    for x, y, w, h in bars:
-        painter.drawRoundedRect(x, y, w, h, 3, 3)
-
-    painter.end()
-    return QtGui.QIcon(pixmap)
+def create_tray_icon(state: str = "idle") -> object:
+    """Backward-compatible helper delegating to bundled-logo tray icon renderer."""
+    return create_tray_icon_with_badge(state)
 
 
 class BoltuTray(QtWidgets.QSystemTrayIcon):
@@ -46,7 +22,7 @@ class BoltuTray(QtWidgets.QSystemTrayIcon):
     quit_app = QtCore.Signal()
 
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
-        super().__init__(create_tray_icon("idle"), parent)
+        super().__init__(create_tray_icon_with_badge("idle"), parent)
         self.setToolTip("Boltu — Offline Bangla ↔ English Voice Translator")
 
         menu = QtWidgets.QMenu()
@@ -75,5 +51,5 @@ class BoltuTray(QtWidgets.QSystemTrayIcon):
             self.open_studio.emit()
 
     def update_state(self, state: str, tooltip: str) -> None:
-        self.setIcon(create_tray_icon(state))
+        self.setIcon(create_tray_icon_with_badge(state))
         self.setToolTip(tooltip)

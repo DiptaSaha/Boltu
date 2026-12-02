@@ -19,6 +19,7 @@ from boltu.engines.whisper_asr import FasterWhisperASR
 from boltu.system.clipboard import ClipboardInjector
 from boltu.system.hotkeys import HotkeyManager
 from boltu.system.window_context import resolve_context_tone
+from boltu.ui.assets import load_app_icon
 from boltu.ui.dashboard import BoltuStudioWindow
 from boltu.ui.floating_hud import FloatingHUD
 from boltu.ui.theme import APP_STYLESHEET
@@ -313,5 +314,6 @@ class BoltuController:
 
 def main() -> int:
     app = QtWidgets.QApplication(sys.argv)
+    app.setWindowIcon(load_app_icon())
     controller = BoltuController(app)
     return controller.run()

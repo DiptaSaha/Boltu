@@ -19,6 +19,7 @@ from boltu.core.device import HardwareProfile
 from boltu.core.security import ALLOWED_WHISPER_MODELS
 from boltu.engines.nllb_translator import is_nllb_model_cached
 from boltu.engines.whisper_asr import is_whisper_model_cached
+from boltu.ui.assets import load_app_icon, load_logo_pixmap
 
 
 class BoltuStudioWindow(QtWidgets.QMainWindow):
@@ -38,6 +39,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._history: list[tuple[str, str, str]] = []
 
         self.setWindowTitle("Boltu — Offline Bangla ↔ English Voice Bridge")
+        self.setWindowIcon(load_app_icon())
         self.resize(860, 620)
         self.setMinimumSize(760, 540)
 
@@ -61,6 +63,13 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         header = QtWidgets.QFrame(objectName="HeaderBar")
         layout = QtWidgets.QHBoxLayout(header)
         layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(12)
+
+        logo_lbl = QtWidgets.QLabel()
+        logo_pix = load_logo_pixmap(42)
+        if not logo_pix.isNull():
+            logo_lbl.setPixmap(logo_pix)
+            layout.addWidget(logo_lbl)
 
         title_col = QtWidgets.QVBoxLayout()
         title_col.setSpacing(2)
