@@ -1,30 +1,32 @@
-"""Modern Boltu Studio dashboard for live testing, model management, and security settings."""
+"""Modern charcoal-sidebar Boltu Studio matching sleek voice-assistant UX."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 import pyperclip
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from boltu.core.config import (
-    BnToEnStrategy,
+    DIRECTION_LABELS,
+    DIRECTION_ORDER,
+    DIRECTION_SHORT_LABELS,
     BoltuConfig,
-    DevicePreference,
-    ToneMode,
-    TriggerMode,
-    WhisperModelName,
+    DirectionMode,
 )
 from boltu.core.device import HardwareProfile
 from boltu.core.security import ALLOWED_WHISPER_MODELS
 from boltu.engines.nllb_translator import is_nllb_model_cached
 from boltu.engines.whisper_asr import is_whisper_model_cached
+from boltu.system.hotkeys import HOTKEY_PRESETS
 from boltu.ui.assets import load_app_icon, load_logo_pixmap
 
 
 class BoltuStudioWindow(QtWidgets.QMainWindow):
-    """Main desktop control center for Boltu."""
+    """Sleek sidebar-driven Studio with 4 modes, dictation feed, and engine/hotkey controls."""
 
+    direction_changed = QtCore.Signal(str)
     dictate_requested = QtCore.Signal(str)
     stop_requested = QtCore.Signal()
     toggle_hud_requested = QtCore.Signal()
@@ -35,150 +37,334 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         super().__init__()
         self._config = config
         self._hardware = hardware
-        self._is_recording = False
-        self._history: list[tuple[str, str, str]] = []
+        self._active_direction: DirectionMode = config.default_direction
+        self._total_words = 0
+        self._latencies: list[int] = []
+        self._dictation_rows: list[tuple[str, str, str, str]] = []
 
-        self.setWindowTitle("Boltu — Offline Bangla ↔ English Voice Bridge")
+        self.setWindowTitle("Boltu — Bangla ↔ English Voice Studio")
         self.setWindowIcon(load_app_icon())
-        self.resize(860, 620)
-        self.setMinimumSize(760, 540)
+        self.resize(1020, 680)
+        self.setMinimumSize(860, 580)
 
-        root = QtWidgets.QWidget(objectName="DashboardRoot")
+        root = QtWidgets.QWidget(objectName="MainCanvas")
         self.setCentralWidget(root)
-        main_layout = QtWidgets.QVBoxLayout(root)
-        main_layout.setContentsMargins(16, 16, 16, 16)
-        main_layout.setSpacing(12)
+        shell = QtWidgets.QHBoxLayout(root)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
 
-        main_layout.addWidget(self._build_header())
+        shell.addWidget(self._build_sidebar())
 
-        self._tabs = QtWidgets.QTabWidget()
-        self._tabs.addTab(self._build_studio_tab(), "Voice Studio")
-        self._tabs.addTab(self._build_models_tab(), "Hardware & Models")
-        self._tabs.addTab(self._build_settings_tab(), "Hotkeys & Security")
-        main_layout.addWidget(self._tabs)
+        right_wrap = QtWidgets.QWidget(objectName="MainCanvas")
+        right_layout = QtWidgets.QVBoxLayout(right_wrap)
+        right_layout.setContentsMargins(24, 20, 24, 20)
+        right_layout.setSpacing(16)
+        right_layout.addLayout(self._build_top_bar())
 
+        self._pages = QtWidgets.QStackedWidget()
+        self._pages.addWidget(self._build_home_page())
+        self._pages.addWidget(self._build_style_page())
+        self._pages.addWidget(self._build_engine_page())
+        self._pages.addWidget(self._build_hotkeys_page())
+        right_layout.addWidget(self._pages)
+
+        shell.addWidget(right_wrap, stretch=1)
+        self._sync_mode_pills(self._active_direction)
         self.refresh_model_status()
 
-    def _build_header(self) -> QtWidgets.QFrame:
-        header = QtWidgets.QFrame(objectName="HeaderBar")
-        layout = QtWidgets.QHBoxLayout(header)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
+    def _build_sidebar(self) -> QtWidgets.QFrame:
+        sidebar = QtWidgets.QFrame(objectName="Sidebar")
+        sidebar.setFixedWidth(218)
+        layout = QtWidgets.QVBoxLayout(sidebar)
+        layout.setContentsMargins(14, 18, 14, 16)
+        layout.setSpacing(8)
 
-        logo_lbl = QtWidgets.QLabel()
-        logo_pix = load_logo_pixmap(42)
-        if not logo_pix.isNull():
-            logo_lbl.setPixmap(logo_pix)
-            layout.addWidget(logo_lbl)
+        # Brand header
+        brand_row = QtWidgets.QHBoxLayout()
+        brand_row.setSpacing(10)
+        logo = QtWidgets.QLabel()
+        pix = load_logo_pixmap(30)
+        if not pix.isNull():
+            logo.setPixmap(pix)
+            brand_row.addWidget(logo)
+        title = QtWidgets.QLabel("Boltu")
+        title.setStyleSheet("font-size: 18px; font-weight: 700;")
+        ver = QtWidgets.QLabel("v0.2", objectName="BadgePill")
+        brand_row.addWidget(title)
+        brand_row.addStretch()
+        brand_row.addWidget(ver)
+        layout.addLayout(brand_row)
+        layout.addSpacing(12)
 
-        title_col = QtWidgets.QVBoxLayout()
-        title_col.setSpacing(2)
-        title_lbl = QtWidgets.QLabel("Boltu", objectName="TitleLabel")
-        sub_lbl = QtWidgets.QLabel(
-            "Offline-first Bangla ↔ English Voice Bridge for Slack, WhatsApp & Email",
-            objectName="SubtitleLabel",
-        )
-        title_col.addWidget(title_lbl)
-        title_col.addWidget(sub_lbl)
-        layout.addLayout(title_col)
+        # Nav group
+        self._nav_group = QtWidgets.QButtonGroup(self)
+        self._nav_group.setExclusive(True)
+        nav_items = [
+            ("🏠  Home", 0),
+            ("🎨  Style & Tone", 1),
+            ("⚡  Engine & Models", 2),
+            ("⌨️  Hotkeys & Privacy", 3),
+        ]
+        for idx, (label, page_idx) in enumerate(nav_items):
+            btn = QtWidgets.QPushButton(label, objectName="NavBtn")
+            btn.setCheckable(True)
+            if idx == 0:
+                btn.setChecked(True)
+            btn.clicked.connect(lambda _=False, p=page_idx: self._pages.setCurrentIndex(p))
+            self._nav_group.addButton(btn, page_idx)
+            layout.addWidget(btn)
+
         layout.addStretch()
 
-        self._hw_badge = QtWidgets.QLabel(f"Backend: {self._hardware.badge_text}", objectName="PillBadge")
-        self._privacy_badge = QtWidgets.QLabel("🔒 RAM-Only Audio", objectName="PillBadge")
-        self._hud_btn = QtWidgets.QPushButton("Floating HUD")
-        self._hud_btn.clicked.connect(self.toggle_hud_requested.emit)
+        # Bottom dark status checklist card (mirrors reference layout)
+        chk_card = QtWidgets.QFrame(objectName="ChecklistCard")
+        chk_layout = QtWidgets.QVBoxLayout(chk_card)
+        chk_layout.setContentsMargins(12, 12, 12, 12)
+        chk_layout.setSpacing(6)
+        chk_layout.addWidget(QtWidgets.QLabel("ACTIVE SETUP", objectName="SectionTitle"))
+        self._side_engine_lbl = QtWidgets.QLabel(f"✓ {self._engine_label(self._config.engine_mode)}", objectName="MutedLabel")
+        self._side_hotkey_lbl = QtWidgets.QLabel(f"✓ Hold {self._friendly_hotkey(self._config.hotkey_primary)}", objectName="MutedLabel")
+        self._side_privacy_lbl = QtWidgets.QLabel("✓ RAM-Only Audio", objectName="MutedLabel")
+        chk_layout.addWidget(self._side_engine_lbl)
+        chk_layout.addWidget(self._side_hotkey_lbl)
+        chk_layout.addWidget(self._side_privacy_lbl)
+        layout.addWidget(chk_card)
+        return sidebar
 
-        layout.addWidget(self._hw_badge)
-        layout.addWidget(self._privacy_badge)
-        layout.addWidget(self._hud_btn)
-        return header
+    def _build_top_bar(self) -> QtWidgets.QHBoxLayout:
+        top = QtWidgets.QHBoxLayout()
+        top.setSpacing(10)
 
-    def _build_studio_tab(self) -> QtWidgets.QWidget:
-        tab = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(tab)
-        layout.setSpacing(12)
+        welcome = QtWidgets.QLabel("Welcome back", objectName="PageTitle")
+        top.addWidget(welcome)
+        top.addSpacing(12)
 
-        # Action bar
-        controls = QtWidgets.QHBoxLayout()
-        self._btn_bn_en = QtWidgets.QPushButton("🎤 Speak বাংলা → English", objectName="PrimaryBnEn")
-        self._btn_en_bn = QtWidgets.QPushButton("🎤 Speak English → বাংলা", objectName="PrimaryEnBn")
-        self._btn_stop = QtWidgets.QPushButton("■ Stop & Translate", objectName="DangerBtn")
-        self._btn_stop.setEnabled(False)
+        self._mode_group = QtWidgets.QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+        self._mode_buttons: dict[DirectionMode, QtWidgets.QPushButton] = {}
+        for d in DIRECTION_ORDER:
+            pill = QtWidgets.QPushButton(DIRECTION_LABELS[d], objectName="ModePill")
+            pill.setCheckable(True)
+            pill.clicked.connect(lambda _=False, mode=d: self._on_mode_clicked(mode))
+            self._mode_group.addButton(pill)
+            self._mode_buttons[d] = pill
+            top.addWidget(pill)
 
-        self._btn_bn_en.clicked.connect(lambda: self.dictate_requested.emit("bn_to_en"))
-        self._btn_en_bn.clicked.connect(lambda: self.dictate_requested.emit("en_to_bn"))
-        self._btn_stop.clicked.connect(self.stop_requested.emit)
+        top.addStretch()
+        self._engine_pill = QtWidgets.QLabel(self._engine_label(self._config.engine_mode), objectName="BadgePill")
+        dock_btn = QtWidgets.QPushButton("Floating Dock")
+        dock_btn.clicked.connect(self.toggle_hud_requested.emit)
+        top.addWidget(self._engine_pill)
+        top.addWidget(dock_btn)
+        return top
 
-        controls.addWidget(self._btn_bn_en)
-        controls.addWidget(self._btn_en_bn)
-        controls.addWidget(self._btn_stop)
-        layout.addLayout(controls)
+    def _build_home_page(self) -> QtWidgets.QWidget:
+        page = QtWidgets.QWidget()
+        cols = QtWidgets.QHBoxLayout(page)
+        cols.setContentsMargins(0, 4, 0, 0)
+        cols.setSpacing(18)
 
-        self._studio_status = QtWidgets.QLabel("Ready — use a button above or press your global hotkey anywhere.", objectName="SubtitleLabel")
-        layout.addWidget(self._studio_status)
+        # Left main feed column
+        main_col = QtWidgets.QVBoxLayout()
+        main_col.setSpacing(14)
 
-        # Side-by-side Transcript + Translation cards
-        panels = QtWidgets.QHBoxLayout()
-        panels.setSpacing(12)
+        hero = QtWidgets.QFrame(objectName="HeroBanner")
+        hero_layout = QtWidgets.QHBoxLayout(hero)
+        hero_layout.setContentsMargins(20, 16, 20, 16)
+        hero_text = QtWidgets.QVBoxLayout()
+        hero_text.setSpacing(4)
+        self._hero_title = QtWidgets.QLabel(
+            f"Hold {self._friendly_hotkey(self._config.hotkey_primary)} anywhere to speak"
+        )
+        self._hero_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #FFFFFF;")
+        self._hero_sub = QtWidgets.QLabel(
+            "Supports Bangla → English, English → Bangla, Bangla → Bangla, and English → English.",
+            objectName="MutedLabel",
+        )
+        hero_text.addWidget(self._hero_title)
+        hero_text.addWidget(self._hero_sub)
+        hero_layout.addLayout(hero_text)
+        hero_layout.addStretch()
 
-        src_card = QtWidgets.QFrame(objectName="GlassCard")
-        src_layout = QtWidgets.QVBoxLayout(src_card)
-        src_layout.addWidget(QtWidgets.QLabel("Heard (Original Voice Transcript)"))
+        self._btn_test_speak = QtWidgets.QPushButton("🎤 Test Voice", objectName="PrimaryAction")
+        self._btn_stop_speak = QtWidgets.QPushButton("■ Stop", objectName="DangerAction")
+        self._btn_stop_speak.setVisible(False)
+        self._btn_test_speak.clicked.connect(lambda: self.dictate_requested.emit(self._active_direction))
+        self._btn_stop_speak.clicked.connect(self.stop_requested.emit)
+        hero_layout.addWidget(self._btn_test_speak)
+        hero_layout.addWidget(self._btn_stop_speak)
+        main_col.addWidget(hero)
+
+        # Latest transcription preview card
+        preview_card = QtWidgets.QFrame(objectName="Card")
+        prev_layout = QtWidgets.QVBoxLayout(preview_card)
+        prev_layout.setContentsMargins(16, 12, 16, 12)
+        prev_layout.setSpacing(8)
+        prev_hdr = QtWidgets.QHBoxLayout()
+        self._home_status = QtWidgets.QLabel("Ready — hold your Push-to-Talk key or click Test Voice.", objectName="MutedLabel")
+        self._latency_lbl = QtWidgets.QLabel("", objectName="MutedLabel")
+        copy_latest = QtWidgets.QPushButton("Copy Output", objectName="GhostBtn")
+        copy_latest.clicked.connect(self._copy_latest_output)
+        prev_hdr.addWidget(self._home_status)
+        prev_hdr.addStretch()
+        prev_hdr.addWidget(self._latency_lbl)
+        prev_hdr.addWidget(copy_latest)
+        prev_layout.addLayout(prev_hdr)
+
+        boxes = QtWidgets.QHBoxLayout()
         self._source_box = QtWidgets.QPlainTextEdit()
         self._source_box.setReadOnly(True)
-        self._source_box.setPlaceholderText("What Whisper heard will appear here...")
-        src_layout.addWidget(self._source_box)
-
-        out_card = QtWidgets.QFrame(objectName="GlassCard")
-        out_layout = QtWidgets.QVBoxLayout(out_card)
-        out_hdr = QtWidgets.QHBoxLayout()
-        out_hdr.addWidget(QtWidgets.QLabel("Translated Output (Auto-Pasted)"))
-        out_hdr.addStretch()
-        self._latency_lbl = QtWidgets.QLabel("", objectName="SubtitleLabel")
-        copy_btn = QtWidgets.QPushButton("Copy")
-        copy_btn.clicked.connect(self._copy_current_output)
-        out_hdr.addWidget(self._latency_lbl)
-        out_hdr.addWidget(copy_btn)
-        out_layout.addLayout(out_hdr)
-
+        self._source_box.setMaximumHeight(82)
+        self._source_box.setPlaceholderText("Heard transcript...")
         self._output_box = QtWidgets.QPlainTextEdit()
         self._output_box.setReadOnly(True)
-        self._output_box.setPlaceholderText("Translated English or Bangla text will appear here...")
-        out_layout.addWidget(self._output_box)
+        self._output_box.setMaximumHeight(82)
+        self._output_box.setPlaceholderText("Translated & pasted output...")
+        boxes.addWidget(self._source_box)
+        boxes.addWidget(self._output_box)
+        prev_layout.addLayout(boxes)
+        main_col.addWidget(preview_card)
 
-        panels.addWidget(src_card)
-        panels.addWidget(out_card)
-        layout.addLayout(panels, stretch=3)
-
-        # RAM-only Session History
-        hist_hdr = QtWidgets.QHBoxLayout()
-        hist_hdr.addWidget(QtWidgets.QLabel("Session History (RAM-Only — wiped automatically on exit)"))
-        hist_hdr.addStretch()
-        clear_btn = QtWidgets.QPushButton("Clear")
+        # Today's dictations feed header
+        feed_hdr = QtWidgets.QHBoxLayout()
+        feed_hdr.addWidget(QtWidgets.QLabel("TODAY'S DICTATIONS (RAM-ONLY)", objectName="SectionTitle"))
+        feed_hdr.addStretch()
+        clear_btn = QtWidgets.QPushButton("Clear", objectName="GhostBtn")
         clear_btn.clicked.connect(self._clear_history)
-        hist_hdr.addWidget(clear_btn)
-        layout.addLayout(hist_hdr)
+        feed_hdr.addWidget(clear_btn)
+        main_col.addLayout(feed_hdr)
 
-        self._history_list = QtWidgets.QListWidget()
-        self._history_list.itemDoubleClicked.connect(self._copy_history_item)
-        layout.addWidget(self._history_list, stretch=2)
-        return tab
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        self._feed_container = QtWidgets.QWidget()
+        self._feed_layout = QtWidgets.QVBoxLayout(self._feed_container)
+        self._feed_layout.setContentsMargins(0, 0, 4, 0)
+        self._feed_layout.setSpacing(8)
+        self._empty_feed_lbl = QtWidgets.QLabel(
+            "No dictations yet in this session. Hold Caps Lock (or click Test Voice) and speak!",
+            objectName="MutedLabel",
+        )
+        self._feed_layout.addWidget(self._empty_feed_lbl)
+        self._feed_layout.addStretch()
+        scroll.setWidget(self._feed_container)
+        main_col.addWidget(scroll, stretch=1)
 
-    def _build_models_tab(self) -> QtWidgets.QWidget:
-        tab = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(tab)
-        layout.setSpacing(12)
+        cols.addLayout(main_col, stretch=1)
 
-        hw_card = QtWidgets.QFrame(objectName="GlassCard")
-        hw_layout = QtWidgets.QFormLayout(hw_card)
-        cuda_txt = f"Yes ({self._hardware.cuda_device_count} device)" if self._hardware.cuda_available else "No (using optimized CPU int8)"
-        hw_layout.addRow("Detected NVIDIA CUDA:", QtWidgets.QLabel(cuda_txt))
-        hw_layout.addRow("Active Compute Backend:", QtWidgets.QLabel(self._hardware.badge_text))
-        hw_layout.addRow("CPU Inference Threads:", QtWidgets.QLabel(str(self._hardware.cpu_threads)))
-        layout.addWidget(hw_card)
+        # Right stats column
+        stats_col = QtWidgets.QVBoxLayout()
+        stats_col.setSpacing(12)
 
-        model_card = QtWidgets.QFrame(objectName="GlassCard")
-        form = QtWidgets.QFormLayout(model_card)
+        stats_card = QtWidgets.QFrame(objectName="Card")
+        s_lay = QtWidgets.QVBoxLayout(stats_card)
+        s_lay.setContentsMargins(16, 16, 16, 16)
+        s_lay.setSpacing(10)
+        self._stat_words = QtWidgets.QLabel("0 words", objectName="StatNumber")
+        self._stat_speed = QtWidgets.QLabel("-- ms avg", objectName="MutedLabel")
+        self._stat_hw = QtWidgets.QLabel(f"Hardware: {self._hardware.badge_text}", objectName="MutedLabel")
+        s_lay.addWidget(QtWidgets.QLabel("SESSION STATS", objectName="SectionTitle"))
+        s_lay.addWidget(self._stat_words)
+        s_lay.addWidget(self._stat_speed)
+        s_lay.addWidget(self._stat_hw)
+        stats_card.setFixedWidth(235)
+        stats_col.addWidget(stats_card)
+
+        hk_card = QtWidgets.QFrame(objectName="Card")
+        hk_lay = QtWidgets.QVBoxLayout(hk_card)
+        hk_lay.setContentsMargins(16, 16, 16, 16)
+        hk_lay.setSpacing(6)
+        hk_lay.addWidget(QtWidgets.QLabel("CONTROLS", objectName="SectionTitle"))
+        self._right_hk_lbl = QtWidgets.QLabel(f"Speak: Hold {self._friendly_hotkey(self._config.hotkey_primary)}")
+        self._right_sw_lbl = QtWidgets.QLabel(f"Switch Mode: {self._friendly_hotkey(self._config.hotkey_switch_mode)}", objectName="MutedLabel")
+        caps_tip = QtWidgets.QLabel("Tip: Shift + Caps Lock toggles normal Caps Lock.", objectName="MutedLabel")
+        caps_tip.setWordWrap(True)
+        hk_lay.addWidget(self._right_hk_lbl)
+        hk_lay.addWidget(self._right_sw_lbl)
+        hk_lay.addWidget(caps_tip)
+        hk_card.setFixedWidth(235)
+        stats_col.addWidget(hk_card)
+
+        sec_card = QtWidgets.QFrame(objectName="Card")
+        sec_lay = QtWidgets.QVBoxLayout(sec_card)
+        sec_lay.setContentsMargins(16, 16, 16, 16)
+        sec_lay.setSpacing(6)
+        sec_lay.addWidget(QtWidgets.QLabel("PRIVACY SHIELD", objectName="SectionTitle"))
+        sec_txt = QtWidgets.QLabel(
+            "• Zero .wav files on disk\n• Clipboard auto-restore\n• Control-char sanitization\n• Session wiped on exit",
+            objectName="MutedLabel",
+        )
+        sec_lay.addWidget(sec_txt)
+        sec_card.setFixedWidth(235)
+        stats_col.addWidget(sec_card)
+        stats_col.addStretch()
+
+        cols.addLayout(stats_col)
+        return page
+
+    def _build_style_page(self) -> QtWidgets.QWidget:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        layout.setSpacing(14)
+
+        card = QtWidgets.QFrame(objectName="Card")
+        form = QtWidgets.QFormLayout(card)
+        form.setContentsMargins(18, 18, 18, 18)
+        form.setSpacing(12)
+
+        self._tone_combo = QtWidgets.QComboBox()
+        self._tone_combo.addItems(["auto", "general", "slack", "whatsapp", "email"])
+        self._tone_combo.setCurrentText(self._config.tone_mode)
+
+        self._default_dir_combo = QtWidgets.QComboBox()
+        for d in DIRECTION_ORDER:
+            self._default_dir_combo.addItem(f"{DIRECTION_SHORT_LABELS[d]} ({DIRECTION_LABELS[d]})", d)
+        idx = self._default_dir_combo.findData(self._config.default_direction)
+        if idx >= 0:
+            self._default_dir_combo.setCurrentIndex(idx)
+
+        form.addRow("Default Startup Mode:", self._default_dir_combo)
+        form.addRow("App-Aware Tone:", self._tone_combo)
+        layout.addWidget(card)
+
+        info = QtWidgets.QFrame(objectName="Card")
+        info_lay = QtWidgets.QVBoxLayout(info)
+        info_lay.setContentsMargins(18, 16, 18, 16)
+        info_lay.addWidget(QtWidgets.QLabel("HOW APP-AWARE TONE WORKS", objectName="SectionTitle"))
+        info_lay.addWidget(
+            QtWidgets.QLabel(
+                "• Slack / Email: Trims hesitant filler prefixes ('um', 'uh', 'basically') and formats clean sentences.\n"
+                "• WhatsApp: Natural conversational pacing.\n"
+                "• Bangla Outputs (EN → BN / BN → BN): Preserves clean Unicode punctuation (।).",
+                objectName="MutedLabel",
+            )
+        )
+        layout.addWidget(info)
+
+        save_row = QtWidgets.QHBoxLayout()
+        save_row.addStretch()
+        btn = QtWidgets.QPushButton("Save Style Settings", objectName="PrimaryAction")
+        btn.clicked.connect(self._emit_saved_config)
+        save_row.addWidget(btn)
+        layout.addLayout(save_row)
+        layout.addStretch()
+        return page
+
+    def _build_engine_page(self) -> QtWidgets.QWidget:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        layout.setSpacing(14)
+
+        card = QtWidgets.QFrame(objectName="Card")
+        form = QtWidgets.QFormLayout(card)
+        form.setContentsMargins(18, 18, 18, 18)
+        form.setSpacing(12)
+
+        self._engine_combo = QtWidgets.QComboBox()
+        self._engine_combo.addItem("Online Fast — Google Speech + Google Translate (Recommended)", "online_google")
+        self._engine_combo.addItem("Offline Local — Faster-Whisper + NLLB-200 (No Internet)", "offline_local")
+        e_idx = self._engine_combo.findData(self._config.engine_mode)
+        if e_idx >= 0:
+            self._engine_combo.setCurrentIndex(e_idx)
 
         self._whisper_combo = QtWidgets.QComboBox()
         for name in sorted(ALLOWED_WHISPER_MODELS):
@@ -193,128 +379,234 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._strategy_combo.addItems(["whisper_direct", "whisper_plus_nllb"])
         self._strategy_combo.setCurrentText(self._config.bn_to_en_strategy)
 
-        self._offline_chk = QtWidgets.QCheckBox("Strict Offline Lock (block all model downloads / network calls)")
+        self._offline_chk = QtWidgets.QCheckBox("Strict Offline Lock (block Hugging Face model downloads)")
         self._offline_chk.setChecked(self._config.offline_only)
 
-        self._cache_status_lbl = QtWidgets.QLabel("Checking model cache...")
-        self._download_btn = QtWidgets.QPushButton("Download / Verify Offline Models", objectName="PrimaryBnEn")
+        self._cache_status_lbl = QtWidgets.QLabel("Checking local cache...", objectName="MutedLabel")
+        self._download_btn = QtWidgets.QPushButton("Download / Verify Offline Models")
         self._download_btn.clicked.connect(self.download_models_requested.emit)
 
-        form.addRow("Whisper Model:", self._whisper_combo)
-        form.addRow("Device Preference:", self._device_combo)
-        form.addRow("Bangla → English Mode:", self._strategy_combo)
+        form.addRow("Active Engine:", self._engine_combo)
+        form.addRow("Offline Whisper Model:", self._whisper_combo)
+        form.addRow("Offline Compute Device:", self._device_combo)
+        form.addRow("Offline BN → EN Strategy:", self._strategy_combo)
         form.addRow("", self._offline_chk)
-        form.addRow("Local Cache Status:", self._cache_status_lbl)
+        form.addRow("Offline Cache:", self._cache_status_lbl)
         form.addRow("", self._download_btn)
-        layout.addWidget(model_card)
+        layout.addWidget(card)
+
+        save_row = QtWidgets.QHBoxLayout()
+        save_row.addStretch()
+        btn = QtWidgets.QPushButton("Save & Apply Engine", objectName="PrimaryAction")
+        btn.clicked.connect(self._emit_saved_config)
+        save_row.addWidget(btn)
+        layout.addLayout(save_row)
         layout.addStretch()
-        return tab
+        return page
 
-    def _build_settings_tab(self) -> QtWidgets.QWidget:
-        tab = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(tab)
-        layout.setSpacing(12)
+    def _build_hotkeys_page(self) -> QtWidgets.QWidget:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        layout.setSpacing(14)
 
-        card = QtWidgets.QFrame(objectName="GlassCard")
+        card = QtWidgets.QFrame(objectName="Card")
         form = QtWidgets.QFormLayout(card)
+        form.setContentsMargins(18, 18, 18, 18)
+        form.setSpacing(12)
 
-        self._hk_bn_en = QtWidgets.QLineEdit(self._config.hotkey_bn_to_en)
-        self._hk_en_bn = QtWidgets.QLineEdit(self._config.hotkey_en_to_bn)
+        self._preset_combo = QtWidgets.QComboBox()
+        for label, code in HOTKEY_PRESETS:
+            self._preset_combo.addItem(label, code)
+        self._preset_combo.addItem("Custom...", "__custom__")
+        p_idx = self._preset_combo.findData(self._config.hotkey_primary)
+        self._preset_combo.setCurrentIndex(p_idx if p_idx >= 0 else self._preset_combo.count() - 1)
+        self._preset_combo.currentIndexChanged.connect(self._on_preset_changed)
+
+        self._hk_primary = QtWidgets.QLineEdit(self._config.hotkey_primary)
+        self._hk_switch = QtWidgets.QLineEdit(self._config.hotkey_switch_mode)
 
         self._trigger_combo = QtWidgets.QComboBox()
-        self._trigger_combo.addItems(["toggle", "push_to_talk"])
+        self._trigger_combo.addItems(["push_to_talk", "toggle"])
         self._trigger_combo.setCurrentText(self._config.trigger_mode)
 
-        self._tone_combo = QtWidgets.QComboBox()
-        self._tone_combo.addItems(["auto", "general", "slack", "whatsapp", "email"])
-        self._tone_combo.setCurrentText(self._config.tone_mode)
+        self._suppress_chk = QtWidgets.QCheckBox("Suppress primary key pass-through (stops Caps Lock toggle & tab conflicts)")
+        self._suppress_chk.setChecked(self._config.suppress_primary_key)
+
+        self._autopaste_chk = QtWidgets.QCheckBox("Auto-paste output into active app (Ctrl+V)")
+        self._autopaste_chk.setChecked(self._config.auto_paste)
+
+        self._restore_cb_chk = QtWidgets.QCheckBox("Restore previous clipboard after pasting")
+        self._restore_cb_chk.setChecked(self._config.restore_clipboard)
+
+        self._always_hud_chk = QtWidgets.QCheckBox("Keep compact Floating Dock visible on screen")
+        self._always_hud_chk.setChecked(self._config.always_show_hud)
 
         self._max_sec_spin = QtWidgets.QSpinBox()
         self._max_sec_spin.setRange(5, 120)
         self._max_sec_spin.setValue(self._config.max_recording_seconds)
 
-        self._autopaste_chk = QtWidgets.QCheckBox("Auto-paste translated text into active app (Ctrl+V)")
-        self._autopaste_chk.setChecked(self._config.auto_paste)
-
-        self._restore_cb_chk = QtWidgets.QCheckBox("Restore previous clipboard contents after pasting")
-        self._restore_cb_chk.setChecked(self._config.restore_clipboard)
-
-        form.addRow("Bangla → English Hotkey:", self._hk_bn_en)
-        form.addRow("English → Bangla Hotkey:", self._hk_en_bn)
+        form.addRow("Hotkey Preset:", self._preset_combo)
+        form.addRow("Primary Speak Hotkey:", self._hk_primary)
+        form.addRow("Cycle Mode Hotkey:", self._hk_switch)
         form.addRow("Trigger Mode:", self._trigger_combo)
-        form.addRow("Tone Formatting:", self._tone_combo)
-        form.addRow("Max Recording (sec):", self._max_sec_spin)
+        form.addRow("", self._suppress_chk)
         form.addRow("", self._autopaste_chk)
         form.addRow("", self._restore_cb_chk)
+        form.addRow("", self._always_hud_chk)
+        form.addRow("Max Recording (sec):", self._max_sec_spin)
         layout.addWidget(card)
-
-        sec_note = QtWidgets.QLabel(
-            "Security & Privacy: Audio stays strictly in RAM (zero .wav files written to disk). "
-            "Control characters are stripped before clipboard paste, and only allowlisted Hugging Face models are permitted."
-        )
-        sec_note.setWordWrap(True)
-        sec_note.setObjectName("SubtitleLabel")
-        layout.addWidget(sec_note)
 
         save_row = QtWidgets.QHBoxLayout()
         save_row.addStretch()
-        save_btn = QtWidgets.QPushButton("Save & Apply Settings", objectName="PrimaryBnEn")
-        save_btn.clicked.connect(self._emit_saved_config)
-        save_row.addWidget(save_btn)
+        btn = QtWidgets.QPushButton("Save & Apply Settings", objectName="PrimaryAction")
+        btn.clicked.connect(self._emit_saved_config)
+        save_row.addWidget(btn)
         layout.addLayout(save_row)
         layout.addStretch()
-        return tab
+        return page
+
+    def _on_preset_changed(self) -> None:
+        code = self._preset_combo.currentData()
+        if code and code != "__custom__":
+            self._hk_primary.setText(str(code))
+
+    def _on_mode_clicked(self, mode: DirectionMode) -> None:
+        self._active_direction = mode
+        self.direction_changed.emit(mode)
+
+    def _sync_mode_pills(self, mode: DirectionMode) -> None:
+        self._active_direction = mode
+        btn = self._mode_buttons.get(mode)
+        if btn is not None:
+            btn.setChecked(True)
+
+    def set_active_direction(self, mode: DirectionMode) -> None:
+        self._sync_mode_pills(mode)
+
+    @staticmethod
+    def _engine_label(engine_mode: str) -> str:
+        return "🌐 Google Fast" if engine_mode == "online_google" else "🔒 Offline Local"
+
+    @staticmethod
+    def _friendly_hotkey(hk: str) -> str:
+        return (
+            hk.replace("<caps_lock>", "Caps Lock")
+            .replace("<alt_r>", "Right Alt")
+            .replace("<ctrl_r>", "Right Ctrl")
+            .replace("<", "")
+            .replace(">", "")
+            .title()
+        )
 
     def _emit_saved_config(self) -> None:
         try:
             updated = BoltuConfig(
+                engine_mode=self._engine_combo.currentData(),
                 whisper_model=self._whisper_combo.currentText(),  # type: ignore[arg-type]
                 nllb_repo=self._config.nllb_repo,
                 device_preference=self._device_combo.currentText(),  # type: ignore[arg-type]
                 compute_type=self._config.compute_type,
-                default_direction=self._config.default_direction,
+                default_direction=self._default_dir_combo.currentData(),
                 bn_to_en_strategy=self._strategy_combo.currentText(),  # type: ignore[arg-type]
-                hotkey_bn_to_en=self._hk_bn_en.text(),
-                hotkey_en_to_bn=self._hk_en_bn.text(),
+                hotkey_primary=self._hk_primary.text(),
+                hotkey_switch_mode=self._hk_switch.text(),
                 trigger_mode=self._trigger_combo.currentText(),  # type: ignore[arg-type]
+                suppress_primary_key=self._suppress_chk.isChecked(),
                 tone_mode=self._tone_combo.currentText(),  # type: ignore[arg-type]
                 offline_only=self._offline_chk.isChecked(),
                 auto_paste=self._autopaste_chk.isChecked(),
                 restore_clipboard=self._restore_cb_chk.isChecked(),
+                always_show_hud=self._always_hud_chk.isChecked(),
                 save_history_to_disk=False,
                 max_recording_seconds=self._max_sec_spin.value(),
                 cpu_threads=self._config.cpu_threads,
                 models_dir=self._config.models_dir,
             )
             self._config = updated
+            self._refresh_badges_from_config(updated)
             self.config_saved.emit(updated)
             self.refresh_model_status()
-            QtWidgets.QMessageBox.information(self, "Boltu", "Settings validated and applied!")
+            QtWidgets.QMessageBox.information(self, "Boltu", "Settings saved and applied!")
         except Exception as exc:
             QtWidgets.QMessageBox.warning(self, "Invalid Settings", str(exc))
 
+    def _refresh_badges_from_config(self, cfg: BoltuConfig) -> None:
+        eng_lbl = self._engine_label(cfg.engine_mode)
+        hk_lbl = self._friendly_hotkey(cfg.hotkey_primary)
+        sw_lbl = self._friendly_hotkey(cfg.hotkey_switch_mode)
+        self._engine_pill.setText(eng_lbl)
+        self._side_engine_lbl.setText(f"✓ {eng_lbl}")
+        self._side_hotkey_lbl.setText(f"✓ Hold {hk_lbl}")
+        self._hero_title.setText(f"Hold {hk_lbl} anywhere to speak")
+        self._right_hk_lbl.setText(f"Speak: Hold {hk_lbl}")
+        self._right_sw_lbl.setText(f"Switch Mode: {sw_lbl}")
+
     def set_recording_state(self, recording: bool, status_message: str) -> None:
-        self._is_recording = recording
-        self._btn_bn_en.setEnabled(not recording)
-        self._btn_en_bn.setEnabled(not recording)
-        self._btn_stop.setEnabled(recording)
-        self._studio_status.setText(status_message)
+        self._btn_test_speak.setVisible(not recording)
+        self._btn_stop_speak.setVisible(recording)
+        self._home_status.setText(status_message)
 
     def set_hardware(self, hardware: HardwareProfile) -> None:
         self._hardware = hardware
-        self._hw_badge.setText(f"Backend: {hardware.badge_text}")
+        self._stat_hw.setText(f"Hardware: {hardware.badge_text}")
 
-    def show_translation(self, source: str, output: str, direction: str, elapsed_ms: int) -> None:
+    def show_translation(self, source: str, output: str, direction: DirectionMode, elapsed_ms: int) -> None:
         self._source_box.setPlainText(source)
         self._output_box.setPlainText(output)
         self._latency_lbl.setText(f"{elapsed_ms} ms")
-        if output:
-            tag = "BN→EN" if direction == "bn_to_en" else "EN→BN"
-            self._history.insert(0, (tag, source, output))
-            self._history = self._history[:30]
-            self._history_list.insertItem(0, f"[{tag}] {output}")
-            while self._history_list.count() > 30:
-                self._history_list.takeItem(self._history_list.count() - 1)
+
+        if not output:
+            return
+
+        self._total_words += len(output.split())
+        self._latencies.append(elapsed_ms)
+        avg_ms = sum(self._latencies) // len(self._latencies)
+        self._stat_words.setText(f"{self._total_words} words")
+        self._stat_speed.setText(f"{avg_ms} ms avg")
+
+        timestamp = datetime.now().strftime("%I:%M%p").lstrip("0").lower()
+        tag = DIRECTION_SHORT_LABELS[direction]
+        self._dictation_rows.insert(0, (timestamp, tag, source, output))
+        self._dictation_rows = self._dictation_rows[:25]
+        self._rebuild_feed()
+
+    def _rebuild_feed(self) -> None:
+        while self._feed_layout.count():
+            item = self._feed_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        if not self._dictation_rows:
+            self._empty_feed_lbl = QtWidgets.QLabel(
+                "No dictations yet in this session. Hold Caps Lock (or click Test Voice) and speak!",
+                objectName="MutedLabel",
+            )
+            self._feed_layout.addWidget(self._empty_feed_lbl)
+            self._feed_layout.addStretch()
+            return
+
+        for ts, tag, _src, out in self._dictation_rows:
+            row = QtWidgets.QFrame(objectName="DictationItem")
+            r_lay = QtWidgets.QHBoxLayout(row)
+            r_lay.setContentsMargins(14, 10, 14, 10)
+            r_lay.setSpacing(12)
+
+            time_lbl = QtWidgets.QLabel(ts, objectName="MutedLabel")
+            time_lbl.setFixedWidth(56)
+            tag_lbl = QtWidgets.QLabel(tag, objectName="BadgePill")
+            txt_lbl = QtWidgets.QLabel(out)
+            txt_lbl.setWordWrap(True)
+            copy_btn = QtWidgets.QPushButton("Copy", objectName="GhostBtn")
+            copy_btn.clicked.connect(lambda _=False, text=out: pyperclip.copy(text))
+
+            r_lay.addWidget(time_lbl)
+            r_lay.addWidget(tag_lbl)
+            r_lay.addWidget(txt_lbl, stretch=1)
+            r_lay.addWidget(copy_btn)
+            self._feed_layout.addWidget(row)
+
+        self._feed_layout.addStretch()
 
     def refresh_model_status(self) -> None:
         models_dir = Path(self._config.models_dir)
@@ -322,24 +614,20 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         nllb_ok = is_nllb_model_cached(self._config.nllb_repo, models_dir)
         w_txt = "Cached" if whisper_ok else "Not Downloaded"
         n_txt = "Cached" if nllb_ok else "Not Downloaded"
-        self._cache_status_lbl.setText(f"Whisper ({self._whisper_combo.currentText()}): {w_txt}  |  NLLB (EN↔BN): {n_txt}")
+        self._cache_status_lbl.setText(
+            f"Whisper ({self._whisper_combo.currentText()}): {w_txt}  |  NLLB (EN↔BN): {n_txt}"
+        )
 
     def set_download_busy(self, busy: bool, status_text: str | None = None) -> None:
         self._download_btn.setEnabled(not busy)
         if status_text is not None:
             self._cache_status_lbl.setText(status_text)
 
-    def _copy_current_output(self) -> None:
+    def _copy_latest_output(self) -> None:
         text = self._output_box.toPlainText().strip()
         if text:
             pyperclip.copy(text)
 
-    def _copy_history_item(self, item: QtWidgets.QListWidgetItem) -> None:
-        row = self._history_list.row(item)
-        if 0 <= row < len(self._history):
-            pyperclip.copy(self._history[row][2])
-            self._studio_status.setText("Copied selected history entry to clipboard.")
-
     def _clear_history(self) -> None:
-        self._history.clear()
-        self._history_list.clear()
+        self._dictation_rows.clear()
+        self._rebuild_feed()

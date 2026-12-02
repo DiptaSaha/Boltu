@@ -21,8 +21,12 @@ echo [Boltu] Building standalone Boltu.exe via PyInstaller...
   --collect-all sounddevice ^
   --collect-all tokenizers ^
   --collect-all onnxruntime ^
+  --collect-all speech_recognition ^
   --hidden-import pynput.keyboard._win32 ^
   --hidden-import pynput.mouse._win32 ^
+  --hidden-import audioop ^
+  --hidden-import aifc ^
+  --hidden-import chunk ^
   src\boltu\__main__.py
 
 if %errorlevel% neq 0 (

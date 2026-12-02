@@ -4,10 +4,12 @@
 
 # Boltu
 
-### **Offline-First, Privacy-Hardened Bangla ↔ English Voice-to-Text Bridge for Windows**
+### **4-Mode Bangla ↔ English Voice-to-Text Bridge for Windows (Google Fast + Offline Local)**
 
-Speak naturally in **Bangla** (or *Banglish*) and paste crisp, context-aware **English** directly into **Slack, WhatsApp, Gmail, Outlook, or any app** — or speak **English** and get instant **Bangla** text.  
-**100% Free. Zero Subscriptions. Runs Locally on Both Normal CPU Laptops & NVIDIA GPUs.**
+Hold **`Caps Lock`** anywhere, speak naturally in **Bangla** (or *Banglish*) or **English**, and release to auto-paste crisp text directly into **Slack, WhatsApp, Gmail, Outlook, or any app**!
+
+* **4 Modes Built-In:** `বাংলা → English` | `English → বাংলা` | `বাংলা → বাংলা` | `English → English`
+* **Dual Engines (100% Free):** Instant **Google Speech + Google Translate** online mode (zero setup) + **Offline Local (Faster-Whisper + NLLB-200)** for both CPU laptops & NVIDIA GPUs.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20--%203.14-3B82F6.svg)](https://www.python.org/)
@@ -25,12 +27,12 @@ Most voice-dictation apps either cost monthly subscriptions, send your private o
 
 | Feature | How Boltu Handles It |
 | :--- | :--- |
-| 🔄 **Bi-Directional Voice Translation** | **Bangla Voice → English Text** (`BN → EN`) AND **English Voice → Bangla Text** (`EN → BN`) |
-| ⚡ **Universal Hardware Auto-Detection** | Automatically runs `float16` on **NVIDIA CUDA GPUs** and optimized `int8` on **standard CPU laptops** |
-| 🌊 **Modern Floating Waveform HUD** | Always-on-top, non-focus-stealing glass pill with live 16-bar audio visualizer & instant direction toggle |
-| 🎯 **App-Aware Tone Formatting** | Detects **Slack**, **WhatsApp**, **Gmail/Outlook**, or **Desktop** and polishes output cleanly |
-| 🔒 **Zero-Disk Audio & Strict Offline Lock** | Microphone audio stays strictly in **RAM** (never saved as `.wav` files) with optional full network lock |
-| 📋 **Clipboard Hygiene** | Strips unsafe control characters before pasting (`Ctrl+V`) and restores your previous clipboard |
+| 🔄 **4-Mode Voice Engine** | `BN → EN`, `EN → BN`, `BN → BN` (Bangla dictation), and `EN → EN` (English dictation) |
+| 🌐 **Online Fast + Offline Backup** | **Google Speech + Google Translate** (instant, 0-setup) OR **100% Offline** (`Faster-Whisper` + `NLLB-200`) |
+| ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Caps Lock`** while speaking (suppressed cleanly so Windows Caps Lock never toggles; `Shift+Caps Lock` works normally) |
+| ⚡ **Universal Hardware Support** | Offline mode auto-detects **NVIDIA CUDA (`float16`)** and **CPU-only laptops (`int8`)** |
+| 🌊 **Dynamic Floating Dock HUD** | Compact bottom capsule that expands into a glowing 16-bar equalizer while speaking |
+| 🔒 **Zero-Disk Audio & Hygiene** | Microphone audio stays strictly in **RAM** (never saved as `.wav`), strips control chars, and restores clipboard |
 
 ---
 
@@ -133,15 +135,11 @@ $env:PYTHONPATH = "src"
 ### 2️⃣ Dictating Into Any App (Slack, WhatsApp, Gmail, Word)
 
 1. Click inside the text box of **Slack**, **WhatsApp**, **Gmail**, or any Windows app.
-2. Press your global hotkey:
-   * **`Ctrl + Alt + B`** → Speak **Bangla / Banglish** → Pastes **English**
-   * **`Ctrl + Alt + E`** → Speak **English** → Pastes **Bangla**
-3. The sleek **Floating Waveform HUD** appears at the bottom center of your screen without stealing cursor focus.
-4. Speak naturally, then press the hotkey again to stop (or release the keys if using **Push-to-Talk** mode).
-5. Boltu translates locally in RAM and **automatically pastes** the clean text where your cursor is!
-
-> [!NOTE]
-> You can also click the **`BN → EN` / `EN → BN`** pill directly on the Floating HUD to switch direction, drag the pill anywhere on screen, or click **`■`** to stop recording immediately.
+2. **Hold `Caps Lock`** (or your chosen preset like `Right Alt` / `F8`) while speaking — release when finished!
+   * *Tip:* To toggle normal Windows Caps Lock anytime, press **`Shift + Caps Lock`**.
+3. Press **`F9`** (or click a mode pill on the **Floating Dock** or **Boltu Studio**) to switch between all **4 modes**:
+   * **`বাংলা → English`** | **`English → বাংলা`** | **`বাংলা → বাংলা`** | **`English → English`**
+4. Boltu transcribes & translates in RAM and **automatically pastes** clean text where your cursor is, then restores your previous clipboard!
 
 ---
 

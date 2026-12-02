@@ -1,4 +1,4 @@
-"""Unified bi-directional translation pipeline and context-aware tone formatter."""
+"""Unified 4-mode translation/dictation pipeline and context-aware tone formatter."""
 
 from __future__ import annotations
 
@@ -14,6 +14,14 @@ from boltu.engines.base import ASREngine, TranslationResult, TranslatorEngine
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _FILLER_PREFIX_RE = re.compile(r"^(?:um+|uh+|ah+|so+|basically|actually)[,\s]+", re.IGNORECASE)
 
+# Single source of truth for direction -> (speech_lang, target_lang_or_none)
+_DIRECTION_LANG_SPEC: dict[DirectionMode, tuple[str, str | None]] = {
+    "bn_to_en": ("bn", "en"),
+    "en_to_bn": ("en", "bn"),
+    "bn_to_bn": ("bn", None),
+    "en_to_en": ("en", None),
+}
+
 
 def format_for_tone(text: str, direction: DirectionMode, tone: ToneMode) -> str:
     """Apply lightweight, deterministic formatting suited for the target app tone."""
@@ -21,7 +29,7 @@ def format_for_tone(text: str, direction: DirectionMode, tone: ToneMode) -> str:
     if not cleaned:
         return ""
 
-    if direction == "bn_to_en":
+    if direction in ("bn_to_en", "en_to_en"):
         if tone in ("slack", "email"):
             cleaned = _FILLER_PREFIX_RE.sub("", cleaned).strip()
         if cleaned and cleaned[0].islower():
@@ -29,7 +37,6 @@ def format_for_tone(text: str, direction: DirectionMode, tone: ToneMode) -> str:
         if cleaned and cleaned[-1] not in ".!?":
             cleaned += "."
     else:
-        # Ensure Bangla text ends cleanly without adding ASCII period over dari.
         if cleaned and cleaned[-1] not in "।!?.,":
             cleaned += "।"
 
@@ -37,7 +44,7 @@ def format_for_tone(text: str, direction: DirectionMode, tone: ToneMode) -> str:
 
 
 class BoltuPipeline:
-    """Single shared orchestrator for both BN -> EN and EN -> BN voice translation."""
+    """Single shared orchestrator for BN->EN, EN->BN, BN->BN, and EN->EN."""
 
     def __init__(
         self,
@@ -45,11 +52,13 @@ class BoltuPipeline:
         translator: TranslatorEngine,
         backend_label: str,
         bn_to_en_strategy: BnToEnStrategy = "whisper_direct",
+        prefer_translator_for_bn_en: bool = False,
     ) -> None:
         self.asr = asr
         self.translator = translator
         self.backend_label = backend_label
         self.bn_to_en_strategy = bn_to_en_strategy
+        self.prefer_translator_for_bn_en = prefer_translator_for_bn_en
 
     def process_audio(
         self,
@@ -57,7 +66,7 @@ class BoltuPipeline:
         direction: DirectionMode,
         tone: ToneMode = "general",
     ) -> TranslationResult:
-        """Execute speech-to-text and translation for either BN->EN or EN->BN."""
+        """Execute speech-to-text and optional translation for all 4 supported modes."""
         started = time.perf_counter()
 
         if audio.size == 0:
@@ -70,12 +79,11 @@ class BoltuPipeline:
                 backend_label=self.backend_label,
             )
 
-        if direction == "bn_to_en":
-            source_text, raw_output = self._run_bn_to_en(audio)
-        elif direction == "en_to_bn":
-            source_text, raw_output = self._run_en_to_bn(audio)
-        else:
+        if direction not in _DIRECTION_LANG_SPEC:
             raise ValueError(f"Unsupported translation direction: {direction}")
+
+        src_lang, tgt_lang = _DIRECTION_LANG_SPEC[direction]
+        source_text, raw_output = self._execute_mode(audio, direction, src_lang, tgt_lang)
 
         safe_source = sanitize_injected_text(source_text)
         pre_sanitized = sanitize_injected_text(raw_output)
@@ -93,20 +101,26 @@ class BoltuPipeline:
             backend_label=self.backend_label,
         )
 
-    def _run_bn_to_en(self, audio: np.ndarray) -> tuple[str, str]:
-        if self.bn_to_en_strategy == "whisper_plus_nllb":
-            asr_out = self.asr.transcribe(audio, language="bn", task="transcribe")
-            if not asr_out.text:
-                return "", ""
-            translated = self.translator.translate(asr_out.text, src_lang="bn", tgt_lang="en")
-            return asr_out.text, translated
+    def _execute_mode(
+        self,
+        audio: np.ndarray,
+        direction: DirectionMode,
+        src_lang: str,
+        tgt_lang: str | None,
+    ) -> tuple[str, str]:
+        # Direct Whisper 1-pass translation only applies to offline BN->EN when configured.
+        if (
+            direction == "bn_to_en"
+            and not self.prefer_translator_for_bn_en
+            and self.bn_to_en_strategy == "whisper_direct"
+        ):
+            asr_out = self.asr.transcribe(audio, language="bn", task="translate")
+            return asr_out.text, asr_out.text
 
-        asr_out = self.asr.transcribe(audio, language="bn", task="translate")
-        return asr_out.text, asr_out.text
-
-    def _run_en_to_bn(self, audio: np.ndarray) -> tuple[str, str]:
-        asr_out = self.asr.transcribe(audio, language="en", task="transcribe")
+        asr_out = self.asr.transcribe(audio, language=src_lang, task="transcribe")
         if not asr_out.text:
             return "", ""
-        translated = self.translator.translate(asr_out.text, src_lang="en", tgt_lang="bn")
+        if tgt_lang is None:
+            return asr_out.text, asr_out.text
+        translated = self.translator.translate(asr_out.text, src_lang=src_lang, tgt_lang=tgt_lang)
         return asr_out.text, translated

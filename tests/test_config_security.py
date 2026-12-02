@@ -67,11 +67,20 @@ def test_config_rejects_unknown_fields_and_bad_bounds(tmp_path: Path) -> None:
 
     cfg_path = tmp_path / "config.json"
     mgr = ConfigManager(cfg_path)
-    cfg = BoltuConfig(whisper_model="base", offline_only=True)
+    cfg = BoltuConfig(whisper_model="base", offline_only=True, engine_mode="offline_local")
     mgr.save(cfg)
     loaded = mgr.load()
     assert loaded.whisper_model == "base"
     assert loaded.offline_only is True
+    assert loaded.engine_mode == "offline_local"
+
+
+def test_config_migrates_deprecated_keys_safely(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text('{"hotkey_bn_to_en": "<ctrl>+<alt>+b", "whisper_model": "base"}', encoding="utf-8")
+    loaded = ConfigManager(cfg_path).load()
+    assert loaded.whisper_model == "base"
+    assert loaded.hotkey_primary == "<caps_lock>"
 
 
 def test_config_rejects_oversized_file(tmp_path: Path) -> None:

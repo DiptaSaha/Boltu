@@ -26,10 +26,32 @@ WhisperModelName = Literal[
 ]
 DevicePreference = Literal["auto", "cpu", "cuda"]
 ComputeTypePreference = Literal["auto", "int8", "float16", "float32"]
-DirectionMode = Literal["bn_to_en", "en_to_bn"]
+EngineMode = Literal["online_google", "offline_local"]
+DirectionMode = Literal["bn_to_en", "en_to_bn", "bn_to_bn", "en_to_en"]
 BnToEnStrategy = Literal["whisper_direct", "whisper_plus_nllb"]
-TriggerMode = Literal["toggle", "push_to_talk"]
+TriggerMode = Literal["push_to_talk", "toggle"]
 ToneMode = Literal["auto", "general", "slack", "whatsapp", "email"]
+
+DIRECTION_LABELS: dict[DirectionMode, str] = {
+    "bn_to_en": "বাংলা → English",
+    "en_to_bn": "English → বাংলা",
+    "bn_to_bn": "বাংলা → বাংলা",
+    "en_to_en": "English → English",
+}
+
+DIRECTION_SHORT_LABELS: dict[DirectionMode, str] = {
+    "bn_to_en": "BN → EN",
+    "en_to_bn": "EN → BN",
+    "bn_to_bn": "BN → BN",
+    "en_to_en": "EN → EN",
+}
+
+DIRECTION_ORDER: tuple[DirectionMode, ...] = (
+    "bn_to_en",
+    "en_to_bn",
+    "bn_to_bn",
+    "en_to_en",
+)
 
 
 def default_app_data_dir() -> Path:
@@ -45,19 +67,22 @@ class BoltuConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    engine_mode: EngineMode = "online_google"
     whisper_model: WhisperModelName = "small"
     nllb_repo: str = "JustFrederik/nllb-200-distilled-600M-ct2-int8"
     device_preference: DevicePreference = "auto"
     compute_type: ComputeTypePreference = "auto"
     default_direction: DirectionMode = "bn_to_en"
     bn_to_en_strategy: BnToEnStrategy = "whisper_direct"
-    hotkey_bn_to_en: str = "<ctrl>+<alt>+b"
-    hotkey_en_to_bn: str = "<ctrl>+<alt>+e"
-    trigger_mode: TriggerMode = "toggle"
+    hotkey_primary: str = "<caps_lock>"
+    hotkey_switch_mode: str = "<f9>"
+    trigger_mode: TriggerMode = "push_to_talk"
+    suppress_primary_key: bool = True
     tone_mode: ToneMode = "auto"
     offline_only: bool = False
     auto_paste: bool = True
     restore_clipboard: bool = True
+    always_show_hud: bool = True
     save_history_to_disk: bool = False
     max_recording_seconds: int = Field(default=90, ge=5, le=120)
     cpu_threads: int = Field(default=0, ge=0, le=64)
@@ -74,7 +99,7 @@ class BoltuConfig(BaseModel):
     def _check_nllb_repo(cls, value: str) -> str:
         return validate_model_id(value, ALLOWED_NLLB_REPOS)
 
-    @field_validator("hotkey_bn_to_en", "hotkey_en_to_bn")
+    @field_validator("hotkey_primary", "hotkey_switch_mode")
     @classmethod
     def _check_hotkey(cls, value: str) -> str:
         cleaned = value.strip().lower()
@@ -108,6 +133,12 @@ class ConfigManager:
             )
         raw_text = self.config_path.read_text(encoding="utf-8")
         data = json.loads(raw_text)
+        if not isinstance(data, dict):
+            raise ValueError("Configuration root must be a JSON object.")
+        # Gracefully migrate older config files by dropping deprecated keys only when loading.
+        allowed_fields = set(BoltuConfig.model_fields.keys())
+        if any(k not in allowed_fields for k in data):
+            data = {k: v for k, v in data.items() if k in allowed_fields}
         return BoltuConfig.model_validate(data)
 
     def save(self, config: BoltuConfig) -> None:

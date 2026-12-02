@@ -9,10 +9,19 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from boltu.audio.recorder import AudioRecorder
-from boltu.core.config import BoltuConfig, ConfigManager, DirectionMode, ToneMode
+from boltu.core.config import (
+    DIRECTION_LABELS,
+    DIRECTION_ORDER,
+    DIRECTION_SHORT_LABELS,
+    BoltuConfig,
+    ConfigManager,
+    DirectionMode,
+    ToneMode,
+)
 from boltu.core.device import HardwareProfile, resolve_hardware
 from boltu.core.security import apply_offline_env
-from boltu.engines.base import TranslationResult
+from boltu.engines.base import ASREngine, TranslationResult, TranslatorEngine
+from boltu.engines.google_engine import GoogleSpeechASR, GoogleTextTranslator
 from boltu.engines.nllb_translator import NLLBTranslator
 from boltu.engines.pipeline import BoltuPipeline
 from boltu.engines.whisper_asr import FasterWhisperASR
@@ -30,8 +39,9 @@ class _SignalBridge(QtCore.QObject):
     """Thread-safe signal bridge from background workers to Qt main thread."""
 
     levels_updated = QtCore.Signal(list)
-    hotkey_start = QtCore.Signal(str)
+    hotkey_start = QtCore.Signal()
     hotkey_stop = QtCore.Signal()
+    hotkey_switch_mode = QtCore.Signal()
     auto_stop = QtCore.Signal()
     translation_done = QtCore.Signal(object)
     translation_error = QtCore.Signal(str)
@@ -39,7 +49,7 @@ class _SignalBridge(QtCore.QObject):
 
 
 class BoltuController:
-    """Coordinates audio, offline AI pipeline, hotkeys, clipboard, and Qt UI."""
+    """Coordinates audio, Google/Offline engines, Push-to-Talk hotkeys, clipboard, and UI."""
 
     def __init__(self, app: QtWidgets.QApplication) -> None:
         self._app = app
@@ -48,10 +58,12 @@ class BoltuController:
 
         self._config_manager = ConfigManager()
         self._config: BoltuConfig = self._config_manager.load()
-        apply_offline_env(self._config.offline_only)
+        apply_offline_env(self._config.offline_only and self._config.engine_mode == "offline_local")
 
         self._hardware: HardwareProfile = self._resolve_hw(self._config)
-        self._asr, self._translator, self._pipeline = self._build_pipeline(self._config, self._hardware)
+        self._offline_asr, self._offline_translator, self._pipeline = self._build_pipeline(
+            self._config, self._hardware
+        )
 
         self._signals = _SignalBridge()
         self._clipboard = ClipboardInjector()
@@ -67,16 +79,21 @@ class BoltuController:
         self._busy_translating = False
 
         self._hud = FloatingHUD()
-        self._hud.set_metadata(self._active_direction, self._hardware.badge_text, "Auto")
+        self._hud.set_always_visible(self._config.always_show_hud)
+        self._hud.set_metadata(
+            self._active_direction, self._engine_badge_name(self._config, self._hardware), "Desktop"
+        )
         self._studio = BoltuStudioWindow(self._config, self._hardware)
         self._tray = BoltuTray()
 
         self._hotkeys = HotkeyManager(
-            hotkey_bn_to_en=self._config.hotkey_bn_to_en,
-            hotkey_en_to_bn=self._config.hotkey_en_to_bn,
+            hotkey_primary=self._config.hotkey_primary,
+            hotkey_switch_mode=self._config.hotkey_switch_mode,
             trigger_mode=self._config.trigger_mode,
-            on_start=lambda d: self._signals.hotkey_start.emit(d),
+            suppress_primary=self._config.suppress_primary_key,
+            on_start=self._signals.hotkey_start.emit,
             on_stop=self._signals.hotkey_stop.emit,
+            on_switch_mode=self._signals.hotkey_switch_mode.emit,
         )
 
         self._wire_signals()
@@ -90,44 +107,65 @@ class BoltuController:
         )
 
     @staticmethod
+    def _engine_badge_name(cfg: BoltuConfig, hw: HardwareProfile) -> str:
+        if cfg.engine_mode == "online_google":
+            return "Google"
+        return hw.badge_text
+
+    @staticmethod
     def _build_pipeline(
         cfg: BoltuConfig,
         hw: HardwareProfile,
     ) -> tuple[FasterWhisperASR, NLLBTranslator, BoltuPipeline]:
         models_dir = Path(cfg.models_dir)
-        asr = FasterWhisperASR(
+        offline_asr = FasterWhisperASR(
             model_name=cfg.whisper_model,
             hardware=hw,
             models_dir=models_dir,
             offline_only=cfg.offline_only,
         )
-        translator = NLLBTranslator(
+        offline_translator = NLLBTranslator(
             repo_id=cfg.nllb_repo,
             hardware=hw,
             models_dir=models_dir,
             offline_only=cfg.offline_only,
         )
-        pipeline = BoltuPipeline(
-            asr=asr,
-            translator=translator,
-            backend_label=hw.badge_text,
-            bn_to_en_strategy=cfg.bn_to_en_strategy,
-        )
-        return asr, translator, pipeline
+
+        if cfg.engine_mode == "online_google":
+            asr: ASREngine = GoogleSpeechASR()
+            translator: TranslatorEngine = GoogleTextTranslator()
+            pipeline = BoltuPipeline(
+                asr=asr,
+                translator=translator,
+                backend_label="Google (Online)",
+                bn_to_en_strategy=cfg.bn_to_en_strategy,
+                prefer_translator_for_bn_en=True,
+            )
+        else:
+            pipeline = BoltuPipeline(
+                asr=offline_asr,
+                translator=offline_translator,
+                backend_label=hw.badge_text,
+                bn_to_en_strategy=cfg.bn_to_en_strategy,
+                prefer_translator_for_bn_en=False,
+            )
+        return offline_asr, offline_translator, pipeline
 
     def _wire_signals(self) -> None:
         self._signals.levels_updated.connect(self._hud.update_levels)
-        self._signals.hotkey_start.connect(self.start_dictation)
+        self._signals.hotkey_start.connect(self._start_active_dictation)
         self._signals.hotkey_stop.connect(self.stop_and_translate)
+        self._signals.hotkey_switch_mode.connect(self._cycle_direction)
         self._signals.auto_stop.connect(self.stop_and_translate)
         self._signals.translation_done.connect(self._on_translation_done)
         self._signals.translation_error.connect(self._on_translation_error)
         self._signals.models_download_done.connect(self._on_models_download_done)
 
         self._hud.stop_requested.connect(self.stop_and_translate)
-        self._hud.direction_toggled.connect(self._toggle_hud_direction)
+        self._hud.direction_toggled.connect(self._cycle_direction)
         self._hud.open_studio_requested.connect(self._show_studio)
 
+        self._studio.direction_changed.connect(self._set_direction)
         self._studio.dictate_requested.connect(self._studio_dictate_toggle)
         self._studio.stop_requested.connect(self.stop_and_translate)
         self._studio.toggle_hud_requested.connect(self._toggle_hud_visibility)
@@ -136,8 +174,7 @@ class BoltuController:
 
         self._tray.open_studio.connect(self._show_studio)
         self._tray.toggle_hud.connect(self._toggle_hud_visibility)
-        self._tray.dictate_bn_en.connect(lambda: self._studio_dictate_toggle("bn_to_en"))
-        self._tray.dictate_en_bn.connect(lambda: self._studio_dictate_toggle("en_to_bn"))
+        self._tray.select_direction.connect(self._set_direction)
         self._tray.quit_app.connect(self.shutdown)
 
         self._app.aboutToQuit.connect(self._cleanup)
@@ -146,6 +183,8 @@ class BoltuController:
         self._tray.show()
         self._hotkeys.start()
         self._studio.show()
+        if self._config.always_show_hud:
+            self._hud.set_state("ready", "Ready")
         return self._app.exec()
 
     def _show_studio(self) -> None:
@@ -160,23 +199,37 @@ class BoltuController:
             self._hud.set_state("ready", "Ready")
             self._hud.show()
 
-    def _toggle_hud_direction(self) -> None:
+    def _set_direction(self, direction: str) -> None:
         if self._recorder.is_recording or self._busy_translating:
             return
-        self._active_direction = "en_to_bn" if self._active_direction == "bn_to_en" else "bn_to_en"
-        self._hud.set_metadata(self._active_direction, self._hardware.badge_text, self._active_app_label)
+        if direction in DIRECTION_ORDER:
+            self._active_direction = direction  # type: ignore[assignment]
+            self._studio.set_active_direction(self._active_direction)
+            self._hud.set_metadata(
+                self._active_direction,
+                self._engine_badge_name(self._config, self._hardware),
+                self._active_app_label,
+            )
+
+    def _cycle_direction(self) -> None:
+        if self._recorder.is_recording or self._busy_translating:
+            return
+        idx = DIRECTION_ORDER.index(self._active_direction)
+        next_mode = DIRECTION_ORDER[(idx + 1) % len(DIRECTION_ORDER)]
+        self._set_direction(next_mode)
+        self._hud.set_state("done", f"Mode: {DIRECTION_LABELS[next_mode]}", auto_hide_ms=1300)
 
     def _studio_dictate_toggle(self, direction: str) -> None:
         if self._recorder.is_recording:
             self.stop_and_translate()
         else:
-            self.start_dictation(direction)
+            if direction in DIRECTION_ORDER:
+                self._active_direction = direction  # type: ignore[assignment]
+            self._start_active_dictation()
 
-    def start_dictation(self, direction: str) -> None:
+    def _start_active_dictation(self) -> None:
         if self._recorder.is_recording or self._busy_translating:
             return
-        resolved_dir: DirectionMode = "en_to_bn" if direction == "en_to_bn" else "bn_to_en"
-        self._active_direction = resolved_dir
         self._active_tone, self._active_app_label = resolve_context_tone(self._config.tone_mode)
 
         try:
@@ -185,11 +238,15 @@ class BoltuController:
             self._on_translation_error(f"Microphone error: {exc}")
             return
 
-        label = "বাংলা → English" if resolved_dir == "bn_to_en" else "English → বাংলা"
-        self._hud.set_metadata(resolved_dir, self._hardware.badge_text, self._active_app_label)
+        label = DIRECTION_LABELS[self._active_direction]
+        self._hud.set_metadata(
+            self._active_direction,
+            self._engine_badge_name(self._config, self._hardware),
+            self._active_app_label,
+        )
         self._hud.set_state("listening", f"Listening ({label})")
-        self._studio.set_recording_state(True, f"Listening ({label}) — speak now...")
-        self._tray.update_state("listening", f"Boltu — Listening ({label})")
+        self._studio.set_recording_state(True, f"Listening ({label}) — release key or click Stop when done...")
+        self._tray.update_state("listening", f"Boltu — Listening ({DIRECTION_SHORT_LABELS[self._active_direction]})")
 
     def stop_and_translate(self) -> None:
         if not self._recorder.is_recording:
@@ -198,14 +255,14 @@ class BoltuController:
         self._hotkeys.sync_idle_state()
 
         if audio.size == 0:
-            self._studio.set_recording_state(False, "No speech detected — try speaking closer to the microphone.")
-            self._hud.set_state("done", "No speech detected", auto_hide_ms=1800)
+            self._studio.set_recording_state(False, "No clear speech detected — hold the key slightly longer.")
+            self._hud.set_state("done", "No speech detected", auto_hide_ms=1600)
             self._tray.update_state("idle", "Boltu — Ready")
             return
 
         self._busy_translating = True
-        self._hud.set_state("translating", "Translating offline...")
-        self._studio.set_recording_state(False, "Translating offline in RAM...")
+        self._hud.set_state("translating", "Processing...")
+        self._studio.set_recording_state(False, "Processing speech & translation...")
         self._tray.update_state("translating", "Boltu — Translating...")
 
         direction = self._active_direction
@@ -226,8 +283,8 @@ class BoltuController:
         self._tray.update_state("idle", "Boltu — Ready")
 
         if not result.translated_text:
-            self._studio.set_recording_state(False, "Could not recognize clear speech.")
-            self._hud.set_state("done", "No words recognized", auto_hide_ms=1800)
+            self._studio.set_recording_state(False, "Could not recognize speech — try speaking clearly.")
+            self._hud.set_state("done", "No words recognized", auto_hide_ms=1600)
             return
 
         injected = self._clipboard.inject_text(
@@ -245,33 +302,33 @@ class BoltuController:
             False,
             f"Done in {result.elapsed_ms} ms ({'Auto-pasted' if self._config.auto_paste else 'Copied'}).",
         )
-        self._hud.set_state("done", injected, auto_hide_ms=2600)
+        self._hud.set_state("done", injected, auto_hide_ms=2200)
 
     def _on_translation_error(self, message: str) -> None:
         self._busy_translating = False
         self._hotkeys.sync_idle_state()
         self._tray.update_state("error", f"Boltu Error: {message}")
         self._studio.set_recording_state(False, f"Error: {message}")
-        self._hud.set_state("error", message, auto_hide_ms=3500)
+        self._hud.set_state("error", message, auto_hide_ms=3200)
 
     def download_models(self) -> None:
         if self._config.offline_only:
             QtWidgets.QMessageBox.information(
                 self._studio,
                 "Strict Offline Lock Active",
-                "Uncheck 'Strict Offline Lock' in Hardware & Models to download models first.",
+                "Uncheck 'Strict Offline Lock' and click Save before downloading offline models.",
             )
             return
 
-        self._studio.set_download_busy(True, "Downloading Whisper & NLLB offline models (this runs once)...")
-        asr = self._asr
-        translator = self._translator
+        self._studio.set_download_busy(True, "Downloading Whisper & NLLB offline models (one-time)...")
+        asr = self._offline_asr
+        translator = self._offline_translator
 
         def _worker() -> None:
             try:
                 asr.load()
                 translator.ensure_downloaded()
-                self._signals.models_download_done.emit(True, "Models downloaded and ready for 100% offline use!")
+                self._signals.models_download_done.emit(True, "Offline models downloaded and ready!")
             except Exception as exc:
                 self._signals.models_download_done.emit(False, f"Download failed: {exc}")
 
@@ -288,17 +345,25 @@ class BoltuController:
     def apply_config(self, updated: BoltuConfig) -> None:
         self._config = updated
         self._config_manager.save(updated)
-        apply_offline_env(updated.offline_only)
+        apply_offline_env(updated.offline_only and updated.engine_mode == "offline_local")
         self._recorder.set_max_seconds(updated.max_recording_seconds)
 
         self._hardware = self._resolve_hw(updated)
-        self._asr, self._translator, self._pipeline = self._build_pipeline(updated, self._hardware)
+        self._offline_asr, self._offline_translator, self._pipeline = self._build_pipeline(
+            updated, self._hardware
+        )
         self._studio.set_hardware(self._hardware)
-        self._hud.set_metadata(self._active_direction, self._hardware.badge_text, self._active_app_label)
+        self._hud.set_always_visible(updated.always_show_hud)
+        self._hud.set_metadata(
+            self._active_direction,
+            self._engine_badge_name(updated, self._hardware),
+            self._active_app_label,
+        )
         self._hotkeys.update_config(
-            hotkey_bn_to_en=updated.hotkey_bn_to_en,
-            hotkey_en_to_bn=updated.hotkey_en_to_bn,
+            hotkey_primary=updated.hotkey_primary,
+            hotkey_switch_mode=updated.hotkey_switch_mode,
             trigger_mode=updated.trigger_mode,
+            suppress_primary=updated.suppress_primary_key,
         )
 
     def _cleanup(self) -> None:

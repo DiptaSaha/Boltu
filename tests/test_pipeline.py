@@ -1,4 +1,4 @@
-"""Bi-directional pipeline, tone formatting, window context, and hotkey tests."""
+"""Bi-directional + same-language 4-mode pipeline, tone, window context, and hotkey tests."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ from typing import Literal
 import numpy as np
 
 from boltu.engines.base import ASRResult
+from boltu.engines.google_engine import _chunk_text
 from boltu.engines.pipeline import BoltuPipeline, format_for_tone
-from boltu.system.hotkeys import parse_hotkey_combo
+from boltu.system.hotkeys import parse_hotkey_combo, resolve_single_vk
 from boltu.system.window_context import resolve_context_tone
 
 
@@ -44,13 +45,19 @@ class _FakeTranslator:
         return self.mapping.get((src_lang, tgt_lang), text)
 
 
-def test_pipeline_bn_to_en_direct_and_sanitized() -> None:
-    asr = _FakeASR({("bn", "translate"): "basically\x00 we should reschedule the meeting"})
-    translator = _FakeTranslator({})
-    pipe = BoltuPipeline(asr=asr, translator=translator, backend_label="CPU (int8)")
+def test_pipeline_bn_to_en_google_style_and_sanitized() -> None:
+    asr = _FakeASR({("bn", "transcribe"): "আমি মিটিংটা রিশিডিউল করতে চাই"})
+    translator = _FakeTranslator({("bn", "en"): "basically\x00 we should reschedule the meeting"})
+    pipe = BoltuPipeline(
+        asr=asr,
+        translator=translator,
+        backend_label="Google (Online)",
+        prefer_translator_for_bn_en=True,
+    )
 
     audio = np.ones(1600, dtype=np.float32) * 0.2
     res = pipe.process_audio(audio, direction="bn_to_en", tone="slack")
+    assert res.source_text == "আমি মিটিংটা রিশিডিউল করতে চাই"
     assert res.translated_text == "We should reschedule the meeting."
     assert "\x00" not in res.translated_text
 
@@ -58,12 +65,29 @@ def test_pipeline_bn_to_en_direct_and_sanitized() -> None:
 def test_pipeline_en_to_bn_bidirectional() -> None:
     asr = _FakeASR({("en", "transcribe"): "Let us meet tomorrow morning"})
     translator = _FakeTranslator({("en", "bn"): "চলুন আগামীকাল সকালে দেখা করি"})
-    pipe = BoltuPipeline(asr=asr, translator=translator, backend_label="CUDA (float16)")
+    pipe = BoltuPipeline(asr=asr, translator=translator, backend_label="Google (Online)")
 
     audio = np.ones(1600, dtype=np.float32) * 0.2
     res = pipe.process_audio(audio, direction="en_to_bn", tone="whatsapp")
     assert res.source_text == "Let us meet tomorrow morning"
     assert res.translated_text == "চলুন আগামীকাল সকালে দেখা করি।"
+
+
+def test_pipeline_same_language_dictation_bn_and_en() -> None:
+    asr = _FakeASR(
+        {
+            ("bn", "transcribe"): "আমি আজকে অফিসে যাব",
+            ("en", "transcribe"): "um, please check the pull request",
+        }
+    )
+    pipe = BoltuPipeline(asr=asr, translator=_FakeTranslator({}), backend_label="Google (Online)")
+    audio = np.ones(1600, dtype=np.float32) * 0.2
+
+    res_bn = pipe.process_audio(audio, direction="bn_to_bn", tone="general")
+    assert res_bn.translated_text == "আমি আজকে অফিসে যাব।"
+
+    res_en = pipe.process_audio(audio, direction="en_to_en", tone="slack")
+    assert res_en.translated_text == "Please check the pull request."
 
 
 def test_pipeline_empty_audio_returns_empty() -> None:
@@ -84,7 +108,15 @@ def test_window_context_tone_detection() -> None:
     assert resolve_context_tone("email", "WhatsApp") == ("email", "Email")
 
 
-def test_format_for_tone_and_hotkeys() -> None:
+def test_format_for_tone_hotkeys_and_chunking() -> None:
     assert format_for_tone("uh, please review the PR", "bn_to_en", "slack") == "Please review the PR."
-    assert parse_hotkey_combo("<ctrl>+<alt>+b") == frozenset({"<ctrl>", "<alt>", "b"})
-    assert parse_hotkey_combo("Ctrl+Shift+F9") == frozenset({"<ctrl>", "<shift>", "<f9>"})
+    caps = parse_hotkey_combo("<caps_lock>")
+    assert caps == frozenset({"<caps_lock>"})
+    assert resolve_single_vk(caps) == 0x14
+
+    ctrl_space = parse_hotkey_combo("Ctrl+Space")
+    assert ctrl_space == frozenset({"<ctrl>", "<space>"})
+    assert resolve_single_vk(ctrl_space) is None
+
+    chunks = _chunk_text("word " * 1000, limit=100)
+    assert all(len(c) <= 100 for c in chunks)
