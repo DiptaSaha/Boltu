@@ -183,6 +183,30 @@ Boltu is built from the ground up with defensive engineering practices:
 
 ---
 
+## 📦 Building a Standalone Windows `.exe`
+
+To package **Boltu** as a double-clickable Windows executable (`dist\Boltu\Boltu.exe`) using **PyInstaller**:
+
+```powershell
+.\.venv\Scripts\activate
+pip install pyinstaller
+
+pyinstaller --noconfirm --windowed --name Boltu `
+  --paths src `
+  --collect-all faster_whisper `
+  --collect-all ctranslate2 `
+  --collect-all sounddevice `
+  --collect-all tokenizers `
+  --hidden-import pynput.keyboard._win32 `
+  --hidden-import pynput.mouse._win32 `
+  src\boltu\__main__.py
+```
+
+> [!TIP]
+> Distribute the generated `dist\Boltu\` folder as a `.zip` (recommended for fast startup) or add `--onefile` for a single portable executable. Models are still downloaded once into `%LOCALAPPDATA%\Boltu\models` on first launch so the executable stays lightweight.
+
+---
+
 ## 🧪 Running Tests & Security Scans Locally
 
 ```powershell

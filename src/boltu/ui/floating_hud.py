@@ -1,4 +1,4 @@
-"""Wispr-inspired floating glass HUD pill with live 16-bar audio waveform."""
+"""Floating glass HUD pill with live 16-bar audio waveform."""
 
 from __future__ import annotations
 
