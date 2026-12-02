@@ -80,7 +80,7 @@ def test_config_migrates_deprecated_keys_safely(tmp_path: Path) -> None:
     cfg_path.write_text('{"hotkey_bn_to_en": "<ctrl>+<alt>+b", "whisper_model": "base"}', encoding="utf-8")
     loaded = ConfigManager(cfg_path).load()
     assert loaded.whisper_model == "base"
-    assert loaded.hotkey_primary == "<caps_lock>"
+    assert loaded.hotkey_primary == "<alt_r>"
 
 
 def test_config_rejects_oversized_file(tmp_path: Path) -> None:

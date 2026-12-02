@@ -110,9 +110,9 @@ def test_window_context_tone_detection() -> None:
 
 def test_format_for_tone_hotkeys_and_chunking() -> None:
     assert format_for_tone("uh, please review the PR", "bn_to_en", "slack") == "Please review the PR."
-    caps = parse_hotkey_combo("<caps_lock>")
-    assert caps == frozenset({"<caps_lock>"})
-    assert resolve_single_vk(caps) == 0x14
+    right_alt = parse_hotkey_combo("<alt_r>")
+    assert right_alt == frozenset({"<alt_r>"})
+    assert resolve_single_vk(right_alt) == 0xA5
 
     ctrl_space = parse_hotkey_combo("Ctrl+Space")
     assert ctrl_space == frozenset({"<ctrl>", "<space>"})

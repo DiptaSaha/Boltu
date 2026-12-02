@@ -241,7 +241,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._feed_layout.setContentsMargins(0, 0, 4, 0)
         self._feed_layout.setSpacing(8)
         self._empty_feed_lbl = QtWidgets.QLabel(
-            "No dictations yet in this session. Hold Caps Lock (or click Test Voice) and speak!",
+            "No dictations yet in this session. Hold Right Alt (or click Test Voice) and speak!",
             objectName="MutedLabel",
         )
         self._feed_layout.addWidget(self._empty_feed_lbl)
@@ -276,11 +276,11 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         hk_lay.addWidget(QtWidgets.QLabel("CONTROLS", objectName="SectionTitle"))
         self._right_hk_lbl = QtWidgets.QLabel(f"Speak: Hold {self._friendly_hotkey(self._config.hotkey_primary)}")
         self._right_sw_lbl = QtWidgets.QLabel(f"Switch Mode: {self._friendly_hotkey(self._config.hotkey_switch_mode)}", objectName="MutedLabel")
-        caps_tip = QtWidgets.QLabel("Tip: Shift + Caps Lock toggles normal Caps Lock.", objectName="MutedLabel")
-        caps_tip.setWordWrap(True)
+        hk_tip = QtWidgets.QLabel("Tip: Right Alt sits next to Spacebar and never conflicts with browser tabs.", objectName="MutedLabel")
+        hk_tip.setWordWrap(True)
         hk_lay.addWidget(self._right_hk_lbl)
         hk_lay.addWidget(self._right_sw_lbl)
-        hk_lay.addWidget(caps_tip)
+        hk_lay.addWidget(hk_tip)
         hk_card.setFixedWidth(235)
         stats_col.addWidget(hk_card)
 
@@ -429,7 +429,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._trigger_combo.addItems(["push_to_talk", "toggle"])
         self._trigger_combo.setCurrentText(self._config.trigger_mode)
 
-        self._suppress_chk = QtWidgets.QCheckBox("Suppress primary key pass-through (stops Caps Lock toggle & tab conflicts)")
+        self._suppress_chk = QtWidgets.QCheckBox("Suppress primary key pass-through (prevents menu focus & app shortcut conflicts)")
         self._suppress_chk.setChecked(self._config.suppress_primary_key)
 
         self._autopaste_chk = QtWidgets.QCheckBox("Auto-paste output into active app (Ctrl+V)")
@@ -579,7 +579,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
 
         if not self._dictation_rows:
             self._empty_feed_lbl = QtWidgets.QLabel(
-                "No dictations yet in this session. Hold Caps Lock (or click Test Voice) and speak!",
+                "No dictations yet in this session. Hold Right Alt (or click Test Voice) and speak!",
                 objectName="MutedLabel",
             )
             self._feed_layout.addWidget(self._empty_feed_lbl)

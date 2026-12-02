@@ -20,13 +20,12 @@ _WM_SYSKEYDOWN = 0x0104
 _WM_SYSKEYUP = 0x0105
 _LLKHF_INJECTED = 0x10
 _VK_SHIFT = 0x10
-_VK_CAPS_LOCK = 0x14
 
 HOTKEY_PRESETS: list[tuple[str, str]] = [
-    ("Caps Lock (Hold — Recommended)", "<caps_lock>"),
-    ("Right Alt (Hold)", "<alt_r>"),
+    ("Right Alt (Hold — Recommended)", "<alt_r>"),
     ("Right Ctrl (Hold)", "<ctrl_r>"),
     ("F8 Key (Hold)", "<f8>"),
+    ("Pause / Break (Hold)", "<pause>"),
     ("Ctrl + Space", "<ctrl>+<space>"),
 ]
 
@@ -211,10 +210,6 @@ class HotkeyManager:
         is_down = msg in (_WM_KEYDOWN, _WM_SYSKEYDOWN)
         is_up = msg in (_WM_KEYUP, _WM_SYSKEYUP)
         if not (is_down or is_up):
-            return True
-
-        # Allow Shift+CapsLock to still toggle real Windows Caps Lock normally.
-        if vk == _VK_CAPS_LOCK and _is_shift_pressed_win32():
             return True
 
         action: str | None = None

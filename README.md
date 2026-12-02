@@ -6,7 +6,7 @@
 
 ### **4-Mode Bangla ↔ English Voice-to-Text Bridge for Windows (Google Fast + Offline Local)**
 
-Hold **`Caps Lock`** anywhere, speak naturally in **Bangla** (or *Banglish*) or **English**, and release to auto-paste crisp text directly into **Slack, WhatsApp, Gmail, Outlook, or any app**!
+Hold **`Right Alt`** anywhere, speak naturally in **Bangla** (or *Banglish*) or **English**, and release to auto-paste crisp text directly into **Slack, WhatsApp, Gmail, Outlook, or any app**!
 
 * **4 Modes Built-In:** `বাংলা → English` | `English → বাংলা` | `বাংলা → বাংলা` | `English → English`
 * **Dual Engines (100% Free):** Instant **Google Speech + Google Translate** online mode (zero setup) + **Offline Local (Faster-Whisper + NLLB-200)** for both CPU laptops & NVIDIA GPUs.
@@ -29,7 +29,7 @@ Most voice-dictation apps either cost monthly subscriptions, send your private o
 | :--- | :--- |
 | 🔄 **4-Mode Voice Engine** | `BN → EN`, `EN → BN`, `BN → BN` (Bangla dictation), and `EN → EN` (English dictation) |
 | 🌐 **Online Fast + Offline Backup** | **Google Speech + Google Translate** (instant, 0-setup) OR **100% Offline** (`Faster-Whisper` + `NLLB-200`) |
-| ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Caps Lock`** while speaking (suppressed cleanly so Windows Caps Lock never toggles; `Shift+Caps Lock` works normally) |
+| ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Right Alt`** while speaking (suppressed cleanly so it never triggers app menus or collides with `Caps Lock` / `Ctrl+Alt` shortcuts) |
 | ⚡ **Universal Hardware Support** | Offline mode auto-detects **NVIDIA CUDA (`float16`)** and **CPU-only laptops (`int8`)** |
 | 🌊 **Dynamic Floating Dock HUD** | Compact bottom capsule that expands into a glowing 16-bar equalizer while speaking |
 | 🔒 **Zero-Disk Audio & Hygiene** | Microphone audio stays strictly in **RAM** (never saved as `.wav`), strips control chars, and restores clipboard |
@@ -135,8 +135,8 @@ $env:PYTHONPATH = "src"
 ### 2️⃣ Dictating Into Any App (Slack, WhatsApp, Gmail, Word)
 
 1. Click inside the text box of **Slack**, **WhatsApp**, **Gmail**, or any Windows app.
-2. **Hold `Caps Lock`** (or your chosen preset like `Right Alt` / `F8`) while speaking — release when finished!
-   * *Tip:* To toggle normal Windows Caps Lock anytime, press **`Shift + Caps Lock`**.
+2. **Hold `Right Alt`** (or your chosen preset like `Right Ctrl` / `F8` / `Pause`) while speaking — release when finished!
+   * *Tip:* You can customize presets anytime inside **Hotkeys & Privacy** without touching `Caps Lock` or browser shortcuts.
 3. Press **`F9`** (or click a mode pill on the **Floating Dock** or **Boltu Studio**) to switch between all **4 modes**:
    * **`বাংলা → English`** | **`English → বাংলা`** | **`বাংলা → বাংলা`** | **`English → English`**
 4. Boltu transcribes & translates in RAM and **automatically pastes** clean text where your cursor is, then restores your previous clipboard!

@@ -74,7 +74,7 @@ class BoltuConfig(BaseModel):
     compute_type: ComputeTypePreference = "auto"
     default_direction: DirectionMode = "bn_to_en"
     bn_to_en_strategy: BnToEnStrategy = "whisper_direct"
-    hotkey_primary: str = "<caps_lock>"
+    hotkey_primary: str = "<alt_r>"
     hotkey_switch_mode: str = "<f9>"
     trigger_mode: TriggerMode = "push_to_talk"
     suppress_primary_key: bool = True
