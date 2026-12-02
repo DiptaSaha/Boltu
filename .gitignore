@@ -1,0 +1,38 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Local Models & Hugging Face Cache (never commit multi-hundred MB binaries)
+models/
+.cache/
+*.bin
+*.onnx
+*.safetensors
+*.pt
+*.pth
+
+# User Config, Secrets & Logs
+.env
+.env.*
+*.log
+boltu_config.json
+history.json
+
+# Testing & Security Reports
+.pytest_cache/
+.coverage
+htmlcov/
+bandit-report.json
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

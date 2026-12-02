@@ -1,0 +1,210 @@
+<div align="center">
+
+# 🎙️ Boltu
+
+### **Offline-First, Privacy-Hardened Bangla ↔ English Voice-to-Text Bridge for Windows**
+
+Speak naturally in **Bangla** (or *Banglish*) and paste crisp, context-aware **English** directly into **Slack, WhatsApp, Gmail, Outlook, or any app** — or speak **English** and get instant **Bangla** text.  
+**100% Free. Zero Subscriptions. Runs Locally on Both Normal CPU Laptops & NVIDIA GPUs.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.10%20--%203.14-3B82F6.svg)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-06B6D4.svg)](#installation)
+[![Hardware](https://img.shields.io/badge/Compute-CPU%20(int8)%20%7C%20NVIDIA%20CUDA%20(float16)-8B5CF6.svg)](#hardware--model-guide)
+[![Privacy](https://img.shields.io/badge/Privacy-RAM--Only%20Audio%20%7C%20Offline%20Lock-059669.svg)](#security--privacy-architecture)
+
+</div>
+
+---
+
+## ✨ Why Boltu?
+
+Most voice-dictation apps either cost monthly subscriptions, send your private office conversations to external servers, or don't handle **Bangla ↔ English** properly. **Boltu** solves all three:
+
+| Feature | How Boltu Handles It |
+| :--- | :--- |
+| 🔄 **Bi-Directional Voice Translation** | **Bangla Voice → English Text** (`BN → EN`) AND **English Voice → Bangla Text** (`EN → BN`) |
+| ⚡ **Universal Hardware Auto-Detection** | Automatically runs `float16` on **NVIDIA CUDA GPUs** and optimized `int8` on **standard CPU laptops** |
+| 🌊 **Modern Floating Waveform HUD** | Always-on-top, non-focus-stealing glass pill with live 16-bar audio visualizer & instant direction toggle |
+| 🎯 **App-Aware Tone Formatting** | Detects **Slack**, **WhatsApp**, **Gmail/Outlook**, or **Desktop** and polishes output cleanly |
+| 🔒 **Zero-Disk Audio & Strict Offline Lock** | Microphone audio stays strictly in **RAM** (never saved as `.wav` files) with optional full network lock |
+| 📋 **Clipboard Hygiene** | Strips unsafe control characters before pasting (`Ctrl+V`) and restores your previous clipboard |
+
+---
+
+## 🏗️ System Architecture & Workflow Diagram
+
+```mermaid
+flowchart LR
+    Mic["🎤 Microphone\n(16kHz Mono Float32)"] --> RAM["🧠 RAM-Only Buffer\n(Silence Trim + Live Waveform)"]
+    RAM --> HW{"⚙️ Hardware Resolver"}
+    HW -->|"NVIDIA GPU Found"| CUDA["⚡ CUDA (float16)"]
+    HW -->|"CPU-Only Laptop"| CPU["🖥️ CPU (int8)"]
+
+    CUDA --> Dir{"🌐 Direction"}
+    CPU --> Dir
+
+    Dir -->|"BN → EN"| WhisperEn["🗣️ Faster-Whisper\n(Bangla Speech → English)"]
+    Dir -->|"EN → BN"| WhisperSrc["🗣️ Faster-Whisper\n(English Speech → Text)"]
+    WhisperSrc --> NLLB["🔁 Offline NLLB-200\n(CTranslate2 EN → BN)"]
+
+    WhisperEn --> Guard["🛡️ Sanitizer & Tone Formatter\n(Slack / WhatsApp / Email)"]
+    NLLB --> Guard
+
+    Guard --> Paste["📋 Safe Clipboard + Ctrl+V\n(Auto-Restore Prior Clipboard)"]
+```
+
+### Runtime Interaction Flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant HK as Global Hotkey
+    participant HUD as Floating Waveform HUD
+    participant RAM as AudioRecorder (RAM)
+    participant AI as Offline Whisper + NLLB
+    participant App as Slack / WhatsApp / Email
+
+    User->>HK: Press Ctrl+Alt+B (or Ctrl+Alt+E)
+    HK->>RAM: Start capturing 16kHz audio in RAM
+    RAM-->>HUD: Stream 16-bar live levels (30fps)
+    User->>HK: Press hotkey again (or release in Push-to-Talk)
+    HK->>RAM: Stop & trim silence
+    RAM->>AI: Process float32 buffer locally
+    AI-->>HUD: Return sanitized & tone-polished text
+    AI->>App: Save old clipboard -> Copy -> Ctrl+V -> Restore old clipboard
+```
+
+---
+
+## 📦 Installation
+
+### Prerequisites
+
+* **OS:** Windows 10 or Windows 11 (64-bit)
+* **Python:** Python `3.10` – `3.14` ([python.org](https://www.python.org/downloads/))
+* **Git:** ([git-scm.com](https://git-scm.com/))
+* *(Optional)* **NVIDIA GPU Users:** Up-to-date NVIDIA drivers + CUDA runtime libraries if you want GPU acceleration (`float16`). CPU-only PCs work out of the box with zero extra drivers.
+
+### Step 1 — Clone the Repository
+
+```powershell
+git clone https://github.com/DiptaSaha/Boltu.git
+cd Boltu
+```
+
+### Step 2 — Create an Isolated Virtual Environment & Install Dependencies
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+> [!TIP]
+> If `python` triggers a Windows Store alias on your PC, call your installed Python path directly (for example: `py -3 -m venv .venv`).
+
+### Step 3 — Launch Boltu
+
+Double-click **`run_boltu.bat`** or run from terminal:
+
+```powershell
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m boltu
+```
+
+---
+
+## 📖 User Manual (How to Use After Installation)
+
+### 1️⃣ First-Time Offline Model Download (One-Time Setup)
+
+1. When **Boltu Studio** opens, switch to the **`Hardware & Models`** tab.
+2. Verify your detected compute backend (`CPU (int8)` or `CUDA (float16)`).
+3. Choose your preferred **Whisper Model** (see the guide below).
+4. Make sure **`Strict Offline Lock`** is **unchecked** for this first download, then click **`Download / Verify Offline Models`**.
+5. Once downloaded, check **`Strict Offline Lock`** and click **`Save & Apply Settings`** in the **`Hotkeys & Security`** tab — Boltu will now run **100% offline** with zero network requests!
+
+---
+
+### 2️⃣ Dictating Into Any App (Slack, WhatsApp, Gmail, Word)
+
+1. Click inside the text box of **Slack**, **WhatsApp**, **Gmail**, or any Windows app.
+2. Press your global hotkey:
+   * **`Ctrl + Alt + B`** → Speak **Bangla / Banglish** → Pastes **English**
+   * **`Ctrl + Alt + E`** → Speak **English** → Pastes **Bangla**
+3. The sleek **Floating Waveform HUD** appears at the bottom center of your screen without stealing cursor focus.
+4. Speak naturally, then press the hotkey again to stop (or release the keys if using **Push-to-Talk** mode).
+5. Boltu translates locally in RAM and **automatically pastes** the clean text where your cursor is!
+
+> [!NOTE]
+> You can also click the **`BN → EN` / `EN → BN`** pill directly on the Floating HUD to switch direction, drag the pill anywhere on screen, or click **`■`** to stop recording immediately.
+
+---
+
+### 3️⃣ Using Boltu Studio & System Tray
+
+* **Voice Studio Tab:** Test both directions with one-click microphone buttons, view **Original Transcript** vs **Translated Output** side-by-side, inspect latency (`ms`), and double-click any **RAM-Only Session History** entry to copy it again.
+* **System Tray Icon:** Minimized cleanly to the Windows notification area — right-click anytime to open Studio, toggle the Floating HUD, trigger dictation, or quit.
+
+---
+
+## 🖥️ Hardware & Model Guide
+
+Pick the right Whisper model for your PC's hardware:
+
+| Whisper Model | Best For | CPU-Only Laptop (e.g. Core i5/i7, 16GB RAM) | NVIDIA CUDA GPU (4GB+ VRAM) |
+| :--- | :--- | :--- | :--- |
+| **`tiny` / `base`** | Ultra-fast testing | ⚡ ~1–2s (basic Bangla accuracy) | ⚡ <0.5s |
+| **`small`** *(Default)* | Balanced daily CPU use | ✅ ~2–5s (good Bangla & fast) | ⚡ <0.8s |
+| **`medium`** | Higher Bangla accuracy | 🐢 ~6–12s (slower on CPU) | ✅ ~1–2s |
+| **`large-v3-turbo`** | Best Bangla/Banglish quality | 🐢 Heavy on CPU | 🚀 ~1.5–2.5s (Recommended for GPU!) |
+
+* **`BN → EN` Strategy:**
+  * `whisper_direct` *(default)*: 1-pass Bangla speech → English text (fastest).
+  * `whisper_plus_nllb`: 2-pass Bangla transcription → NLLB-200 translation.
+* **`EN → BN` Pipeline:** Always uses `Faster-Whisper` (English speech → text) + pinned **`NLLB-200-distilled-600M` (`CTranslate2 int8`)** for accurate offline Bangla output.
+
+---
+
+## 🛡️ Security & Privacy Architecture
+
+Boltu is built from the ground up with defensive engineering practices:
+
+1. **Zero-Disk Audio Capture:** Audio frames are captured into in-memory NumPy arrays and discarded immediately after inference. No `.wav` recordings are ever written to disk.
+2. **Pinned Supply-Chain & Model Allowlists:**
+   * Only verified Whisper model names and Hugging Face NLLB repositories mapped to **immutable Git commit SHAs** (`revision=...`) are permitted.
+   * Arbitrary URLs, path traversal (`..`), and unapproved models are rejected at validation time.
+3. **No Unsafe Execution or Deserialization:** Zero `shell=True`, zero `eval()`/`exec()`, zero `pickle` loading (uses `CTranslate2`, `safetensors`, and Pydantic-validated JSON).
+4. **Input & Clipboard Sanitization:** Strips ASCII control characters (`0x00–0x1F`, `0x7F`, preserving `\n`/`\t`) and enforces bounded lengths before touching the Windows clipboard, then optionally restores the user's previous clipboard.
+5. **RAM-Only History by Default:** Session transcripts stay in memory and are wiped when Boltu closes.
+6. **Automated CI Security Gates:** Every push runs `pytest`, `bandit` (SAST), and `pip-audit` (CVE vulnerability check).
+
+---
+
+## 🧪 Running Tests & Security Scans Locally
+
+```powershell
+pip install -r requirements-dev.txt
+$env:PYTHONPATH = "src"
+pytest tests
+bandit -r src
+pip-audit -r requirements.txt
+```
+
+---
+
+## 🗺️ Roadmap
+
+* [x] Offline bi-directional `Bangla ↔ English` voice bridge (`Faster-Whisper` + `CTranslate2 NLLB-200`)
+* [x] Automatic `NVIDIA CUDA (float16)` & `CPU (int8)` hardware resolution
+* [x] Floating animated waveform HUD, app-aware tones, & RAM-only privacy
+* [ ] Optional user-supplied Cloud API plug-in (`Groq` / `Gemini` via OS Keyring) implementing [`BaseCloudProvider`](src/boltu/engines/cloud_stub.py)
+* [ ] Prebuilt signed Windows `.exe` installer via GitHub Releases
+
+---
+
+## 📄 License
+
+Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
