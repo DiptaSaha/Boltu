@@ -144,11 +144,12 @@ $env:PYTHONPATH = "src"
 
 ---
 
-### 3️⃣ Using Boltu Studio, Floating Bar & PC Auto-Start
+### 3️⃣ Using Boltu Studio, Floating Bar & Uninstalling
 
-* **1-Click Permanent PC Install:** When you run `Boltu.exe` from `Downloads`, Boltu prompts to install itself into `%LOCALAPPDATA%\Programs\Boltu\Boltu.exe`, add **Start Menu & Desktop shortcuts**, and enable **Windows Auto-Start (`--minimized`)** so it is always ready when your PC boots.
+* **Dedicated Windows Installer (`BoltuSetup.exe`):** Installs fast-launching `--onedir` `Boltu.exe` into `%LOCALAPPDATA%\Programs\Boltu`, creates **Start Menu & Desktop shortcuts**, registers **Windows Auto-Start (`--minimized`)**, and adds **Boltu** to **Windows Settings → Apps → Installed Apps**.
+* **Single-Instance Guard:** Prevents duplicate windows or duplicate floating bars if launched again.
 * **Slim Hover-to-Expand Floating Bar:** Sits discreetly on screen (`78×16 px`). **Hover** over it to reveal the mode switcher, mic button, and Studio shortcut—and **drag it anywhere** on any monitor; Boltu saves your preferred position automatically!
-* **System Tray Icon:** Minimized cleanly to the Windows notification area — right-click anytime to open Studio, toggle the Floating Bar, switch modes, or quit.
+* **Clean Uninstall:** Uninstall anytime from **Windows Settings → Apps → Installed Apps → Boltu**, **Start Menu → Boltu → Uninstall Boltu**, or **Boltu Studio → Hotkeys & PC Setup → Uninstall Boltu**.
 
 ---
 
@@ -197,7 +198,7 @@ pip install -r requirements-dev.txt
 .\build_exe.bat
 ```
 
-### Option B — Manual PyInstaller Build
+### Option B — Manual 2-Stage Build (`Boltu` + `BoltuSetup.exe`)
 
 ```powershell
 .\.venv\Scripts\activate
@@ -205,26 +206,30 @@ pip install -r requirements-dev.txt
 
 python -c "from PIL import Image; img = Image.open('src/boltu/assets/boltu-logo-256.png').convert('RGBA'); img.save('src/boltu/assets/boltu.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
 
-pyinstaller --noconfirm --clean --onefile --windowed `
-  --name Boltu `
-  --icon src\boltu\assets\boltu.ico `
-  --paths src `
+# Stage 1: Fast-launch app bundle
+pyinstaller --noconfirm --clean --onedir --windowed `
+  --name Boltu --icon src\boltu\assets\boltu.ico --paths src `
   --add-data "src\boltu\assets;boltu\assets" `
-  --collect-all faster_whisper `
-  --collect-all ctranslate2 `
-  --collect-all sounddevice `
-  --collect-all tokenizers `
-  --collect-all onnxruntime `
-  --hidden-import pynput.keyboard._win32 `
-  --hidden-import pynput.mouse._win32 `
+  --collect-all faster_whisper --collect-all ctranslate2 `
+  --collect-all sounddevice --collect-all tokenizers `
+  --collect-all onnxruntime --collect-all speech_recognition `
+  --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 `
+  --hidden-import audioop --hidden-import aifc --hidden-import chunk `
   src\boltu\__main__.py
+
+# Stage 2 & 3: Package Setup Wizard (BoltuSetup.exe)
+python -c "import shutil; shutil.make_archive('dist/Boltu', 'zip', 'dist/Boltu')"
+pyinstaller --noconfirm --clean --onefile --windowed `
+  --name BoltuSetup --icon src\boltu\assets\boltu.ico --paths src `
+  --add-data "src\boltu\assets;boltu\assets" --add-data "dist\Boltu.zip;payload" `
+  src\boltu\setup_wizard.py
 ```
 
-### How the `.exe` Works
+### How the Installer & `.exe` Work
 
-1. **Zero Python Needed:** `dist\Boltu.exe` bundles Python, PySide6 UI, `faster-whisper`, `ctranslate2`, audio drivers, and the custom SVG/PNG/ICO brand assets into a single portable executable.
-2. **First-Run Model Setup:** To keep `Boltu.exe` lightweight (~143 MB instead of several gigabytes), AI models are **not** embedded inside the `.exe`. On first launch, open **`Hardware & Models`**, click **`Download / Verify Offline Models`**, and they are saved locally in `%LOCALAPPDATA%\Boltu\models`.
-3. **Offline Forever After:** Enable **`Strict Offline Lock`** and click **`Save & Apply Settings`**. Moving `Boltu.exe` anywhere on your PC keeps your settings and cached models intact.
+1. **Dedicated Setup Wizard (`BoltuSetup.exe`):** Extracts the fast-launch `--onedir` app into `%LOCALAPPDATA%\Programs\Boltu`, creates Start Menu (`Boltu` + `Uninstall Boltu`) and Desktop shortcuts, registers Windows Auto-Start, and adds **Boltu** to **Windows Settings → Apps → Installed Apps**.
+2. **Instant Startup & Single-Instance:** Installed `Boltu.exe` launches in under a second and enforces a single-instance IPC lock so duplicate floating bars can never appear.
+3. **Lightweight Packaging:** Offline Whisper/NLLB weights are downloaded on demand into `%LOCALAPPDATA%\Boltu\models` only if you switch to **Offline Local** mode.
 
 ---
 

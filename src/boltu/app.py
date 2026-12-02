@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import sys
 import threading
 from pathlib import Path
@@ -29,13 +28,15 @@ from boltu.engines.whisper_asr import FasterWhisperASR
 from boltu.system.clipboard import ClipboardInjector
 from boltu.system.hotkeys import HotkeyManager
 from boltu.system.installer import (
-    install_to_pc,
     installed_exe_path,
-    is_frozen_exe,
     is_installed_on_pc,
-    is_running_from_installed_location,
     set_windows_autostart,
     uninstall_from_pc,
+)
+from boltu.system.single_instance import (
+    SingleInstanceServer,
+    send_instance_command,
+    stop_existing_instance,
 )
 from boltu.system.window_context import resolve_context_tone
 from boltu.ui.assets import load_app_icon
@@ -66,6 +67,8 @@ class BoltuController:
         self._start_minimized = start_minimized
         self._app.setQuitOnLastWindowClosed(False)
         self._app.setStyleSheet(APP_STYLESHEET)
+
+        self._instance_server: SingleInstanceServer | None = None
 
         self._config_manager = ConfigManager()
         self._config: BoltuConfig = self._config_manager.load()
@@ -185,7 +188,6 @@ class BoltuController:
         self._studio.stop_requested.connect(self.stop_and_translate)
         self._studio.toggle_hud_requested.connect(self._toggle_hud_visibility)
         self._studio.download_models_requested.connect(self.download_models)
-        self._studio.install_pc_requested.connect(self._handle_install_to_pc)
         self._studio.uninstall_pc_requested.connect(self._handle_uninstall_from_pc)
         self._studio.reset_hud_pos_requested.connect(self._reset_hud_position)
         self._studio.config_saved.connect(self.apply_config)
@@ -197,6 +199,9 @@ class BoltuController:
 
         self._app.aboutToQuit.connect(self._cleanup)
 
+    def attach_instance_server(self, server: SingleInstanceServer) -> None:
+        self._instance_server = server
+
     def run(self) -> int:
         self._tray.show()
         self._hotkeys.start()
@@ -204,14 +209,6 @@ class BoltuController:
             self._studio.show()
         if self._config.always_show_hud:
             self._hud.set_state("ready", "Ready")
-
-        if (
-            not self._start_minimized
-            and is_frozen_exe()
-            and not is_running_from_installed_location()
-            and not self._config.prompted_pc_install
-        ):
-            QtCore.QTimer.singleShot(550, self._prompt_install_on_pc)
         return self._app.exec()
 
     def _save_hud_position(self, x: int, y: int) -> None:
@@ -223,66 +220,23 @@ class BoltuController:
         self._config = self._config.model_copy(update={"hud_x": None, "hud_y": None})
         self._config_manager.save(self._config)
 
-    def _prompt_install_on_pc(self) -> None:
-        verb = "Update" if is_installed_on_pc() else "Install"
+    def _handle_uninstall_from_pc(self) -> None:
         answer = QtWidgets.QMessageBox.question(
             self._studio,
-            f"{verb} Boltu on this PC?",
-            "Boltu is running from a temporary/Downloads folder.\n\n"
-            f"Would you like to {verb.lower()} Boltu permanently on your PC "
-            "(Start Menu + Desktop shortcut + auto-start quietly on Windows login) "
-            "so you don't have to launch it manually each time?",
+            "Uninstall Boltu?",
+            "Remove Boltu, Start Menu / Desktop shortcuts, and Windows auto-start from this PC?",
         )
-        self._config = self._config.model_copy(update={"prompted_pc_install": True})
-        self._config_manager.save(self._config)
-        if answer == QtWidgets.QMessageBox.StandardButton.Yes:
-            self._handle_install_to_pc()
-
-    def _handle_install_to_pc(self) -> None:
-        if not is_frozen_exe():
-            QtWidgets.QMessageBox.information(
-                self._studio,
-                "Source Mode",
-                "PC installation is available when running the packaged Boltu.exe.",
-            )
+        if answer != QtWidgets.QMessageBox.StandardButton.Yes:
             return
         try:
-            target_exe = install_to_pc(
-                create_desktop_shortcut=True,
-                enable_autostart=self._config.auto_start_windows,
-            )
-            self._studio.refresh_pc_status()
-            if not is_running_from_installed_location():
-                launch = QtWidgets.QMessageBox.question(
-                    self._studio,
-                    "Boltu Installed!",
-                    f"Boltu is now installed at:\n{target_exe}\n\n"
-                    "Start Menu & Desktop shortcuts are ready. Launch the installed copy now?",
-                )
-                if launch == QtWidgets.QMessageBox.StandardButton.Yes:
-                    if sys.platform == "win32":
-                        ctypes.windll.shell32.ShellExecuteW(
-                            None, "open", str(target_exe), None, str(target_exe.parent), 1
-                        )
-                    self.shutdown()
-            else:
-                QtWidgets.QMessageBox.information(
-                    self._studio,
-                    "Boltu Updated",
-                    f"Installed copy verified at:\n{target_exe}",
-                )
-        except Exception as exc:
-            QtWidgets.QMessageBox.warning(self._studio, "Install Error", str(exc))
-
-    def _handle_uninstall_from_pc(self) -> None:
-        try:
-            uninstall_from_pc()
-            self._studio.refresh_pc_status()
+            self._cleanup()
+            uninstall_from_pc(schedule_running_delete=True)
             QtWidgets.QMessageBox.information(
                 self._studio,
                 "Boltu Uninstalled",
-                "Start Menu/Desktop shortcuts and Windows auto-start have been removed.",
+                "Boltu has been removed from this PC.",
             )
+            self._app.quit()
         except Exception as exc:
             QtWidgets.QMessageBox.warning(self._studio, "Uninstall Error", str(exc))
 
@@ -471,16 +425,56 @@ class BoltuController:
         self._hotkeys.stop()
         if self._recorder.is_recording:
             self._recorder.stop()
+        self._hud.hide()
         self._tray.hide()
+        if self._instance_server is not None:
+            self._instance_server.release()
+            self._instance_server = None
 
     def shutdown(self) -> None:
         self._cleanup()
         self._app.quit()
 
 
+def _run_uninstaller(app: QtWidgets.QApplication) -> int:
+    app.setStyleSheet(APP_STYLESHEET)
+    app.setWindowIcon(load_app_icon())
+    stop_existing_instance(wait_seconds=3.0)
+    answer = QtWidgets.QMessageBox.question(
+        None,
+        "Uninstall Boltu",
+        "Remove Boltu, shortcuts, Windows Installed Apps entry, and auto-start from this PC?",
+    )
+    if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+        return 0
+    uninstall_from_pc(schedule_running_delete=True)
+    QtWidgets.QMessageBox.information(
+        None,
+        "Boltu Uninstalled",
+        "Boltu has been completely removed from your PC.",
+    )
+    return 0
+
+
 def main() -> int:
-    start_minimized = "--minimized" in sys.argv[1:]
+    args = sys.argv[1:]
     app = QtWidgets.QApplication(sys.argv)
     app.setWindowIcon(load_app_icon())
+
+    if "--uninstall" in args:
+        return _run_uninstaller(app)
+
+    start_minimized = "--minimized" in args
+    server = SingleInstanceServer()
+    if not server.acquire():
+        if not start_minimized:
+            send_instance_command("SHOW")
+        return 0
+
     controller = BoltuController(app, start_minimized=start_minimized)
+    server.set_callbacks(
+        on_show=controller._show_studio,
+        on_quit=controller.shutdown,
+    )
+    controller.attach_instance_server(server)
     return controller.run()

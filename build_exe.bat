@@ -10,8 +10,8 @@ if not exist ".venv\Scripts\python.exe" (
 echo [Boltu] Generating multi-size Windows icon from PNG logo...
 ".venv\Scripts\python.exe" -c "from PIL import Image; img = Image.open('src/boltu/assets/boltu-logo-256.png').convert('RGBA'); img.save('src/boltu/assets/boltu.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
 
-echo [Boltu] Building standalone Boltu.exe via PyInstaller...
-".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed ^
+echo [Boltu] Stage 1: Building fast-launch Boltu (--onedir)...
+".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onedir --windowed ^
   --name Boltu ^
   --icon "src\boltu\assets\boltu.ico" ^
   --paths src ^
@@ -30,10 +30,28 @@ echo [Boltu] Building standalone Boltu.exe via PyInstaller...
   src\boltu\__main__.py
 
 if %errorlevel% neq 0 (
-    echo [Boltu] Build failed!
+    echo [Boltu] Stage 1 build failed!
     pause
     exit /b %errorlevel%
 )
 
-echo [Boltu] Build complete: %~dp0dist\Boltu.exe
+echo [Boltu] Stage 2: Compressing payload for BoltuSetup.exe...
+".venv\Scripts\python.exe" -c "import shutil; shutil.make_archive('dist/Boltu', 'zip', 'dist/Boltu')"
+
+echo [Boltu] Stage 3: Building standalone BoltuSetup.exe installer wizard...
+".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed ^
+  --name BoltuSetup ^
+  --icon "src\boltu\assets\boltu.ico" ^
+  --paths src ^
+  --add-data "src\boltu\assets;boltu\assets" ^
+  --add-data "dist\Boltu.zip;payload" ^
+  src\boltu\setup_wizard.py
+
+if %errorlevel% neq 0 (
+    echo [Boltu] Stage 3 setup build failed!
+    pause
+    exit /b %errorlevel%
+)
+
+echo [Boltu] Build complete! Installer ready at: %~dp0dist\BoltuSetup.exe
 pause

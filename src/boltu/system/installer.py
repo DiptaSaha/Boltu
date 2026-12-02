@@ -1,4 +1,4 @@
-"""Windows PC installation, Start Menu/Desktop shortcuts, and auto-startup manager."""
+"""Windows PC installation, shortcuts, Apps & Features uninstall entry, and auto-start."""
 
 from __future__ import annotations
 
@@ -8,13 +8,19 @@ import os
 import shutil
 import sys
 import uuid
+import zipfile
+from collections.abc import Callable
 from ctypes import POINTER, Structure, byref, c_int, c_long, c_ubyte, c_ulong, c_void_p, c_wchar_p, cast
 from ctypes.wintypes import DWORD, WORD
 from pathlib import Path
 
+from boltu import __app_name__, __author__, __version__
+from boltu.core.security import validate_safe_subpath
+
 _LOGGER = logging.getLogger(__name__)
 
 _RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_UNINSTALL_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Boltu"
 _REG_VALUE_NAME = "Boltu"
 
 
@@ -53,11 +59,21 @@ def installed_exe_path() -> Path:
     return installed_dir() / "Boltu.exe"
 
 
-def start_menu_shortcut_path() -> Path:
-    """Return Windows Start Menu Programs shortcut path."""
+def start_menu_folder() -> Path:
+    """Return Windows Start Menu folder for Boltu shortcuts."""
     app_data = os.environ.get("APPDATA")
     base = Path(app_data) if app_data else (Path.home() / "AppData" / "Roaming")
-    return base / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Boltu.lnk"
+    return base / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Boltu"
+
+
+def start_menu_shortcut_path() -> Path:
+    """Return Windows Start Menu launch shortcut path."""
+    return start_menu_folder() / "Boltu.lnk"
+
+
+def start_menu_uninstall_shortcut_path() -> Path:
+    """Return Windows Start Menu uninstall shortcut path."""
+    return start_menu_folder() / "Uninstall Boltu.lnk"
 
 
 def desktop_shortcut_path() -> Path:
@@ -180,28 +196,90 @@ def is_windows_autostart_enabled() -> bool:
         return False
 
 
-def install_to_pc(
+def _directory_size_kb(folder: Path) -> int:
+    total = 0
+    if folder.is_dir():
+        for entry in folder.rglob("*"):
+            if entry.is_file():
+                total += entry.stat().st_size
+    return max(1, int(total // 1024))
+
+
+def register_windows_uninstaller(exe_path: Path) -> None:
+    """Register Boltu in Windows Settings -> Apps -> Installed Apps."""
+    if sys.platform != "win32":
+        return
+    import winreg
+
+    size_kb = _directory_size_kb(exe_path.parent)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _UNINSTALL_REG_PATH) as key:
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, __app_name__)
+        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, __version__)
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, __author__)
+        winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, str(exe_path))
+        winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(exe_path.parent))
+        winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{exe_path}" --uninstall')
+        winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, size_kb)
+        winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
+        winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
+
+
+def unregister_windows_uninstaller() -> None:
+    """Remove Boltu from Windows Installed Apps registry."""
+    if sys.platform != "win32":
+        return
+    import winreg
+
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _UNINSTALL_REG_PATH)
+    except FileNotFoundError:
+        pass
+
+
+def safe_extract_archive(
+    archive_path: Path,
+    target_dir: Path,
+    on_progress: Callable[[int], None] | None = None,
+) -> None:
+    """Safely extract a zip payload to target_dir with strict ZipSlip path validation."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        members = zf.infolist()
+        total = max(1, len(members))
+        for idx, member in enumerate(members, start=1):
+            dest = validate_safe_subpath(target_dir, target_dir / member.filename)
+            if member.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+            else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(member, "r") as src, dest.open("wb") as out:
+                    shutil.copyfileobj(src, out)
+            if on_progress is not None:
+                on_progress(int((idx / total) * 100))
+
+
+def finalize_installation(
+    target_dir: Path,
     create_desktop_shortcut: bool = True,
     enable_autostart: bool = True,
 ) -> Path:
-    """Copy Boltu.exe into Programs\\Boltu, create shortcuts, and register auto-start."""
-    if not is_frozen_exe():
-        raise RuntimeError("PC installation is only available from the packaged Boltu.exe.")
-
-    source_exe = Path(sys.executable).resolve()
-    target_dir = installed_dir()
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target_exe = installed_exe_path()
-
-    if source_exe != target_exe.resolve():
-        tmp_exe = target_dir / "Boltu.exe.tmp"
-        shutil.copy2(source_exe, tmp_exe)
-        os.replace(tmp_exe, target_exe)
+    """Create shortcuts, Installed Apps registry entry, and startup entry for target_dir."""
+    target_exe = target_dir / "Boltu.exe"
+    if not target_exe.is_file():
+        raise FileNotFoundError(f"Boltu.exe missing inside '{target_dir}'.")
 
     create_windows_shortcut(
         shortcut_path=start_menu_shortcut_path(),
         target_path=target_exe,
         working_dir=target_dir,
+        icon_path=target_exe,
+    )
+    create_windows_shortcut(
+        shortcut_path=start_menu_uninstall_shortcut_path(),
+        target_path=target_exe,
+        arguments="--uninstall",
+        working_dir=target_dir,
+        description="Uninstall Boltu from this PC",
         icon_path=target_exe,
     )
     if create_desktop_shortcut:
@@ -212,25 +290,74 @@ def install_to_pc(
             icon_path=target_exe,
         )
 
+    register_windows_uninstaller(target_exe)
     set_windows_autostart(enable_autostart, target_exe)
     return target_exe
 
 
-def uninstall_from_pc() -> None:
-    """Remove startup entry, shortcuts, and installed executable when unlocked."""
+def install_from_archive(
+    archive_path: Path,
+    create_desktop_shortcut: bool = True,
+    enable_autostart: bool = True,
+    on_progress: Callable[[int], None] | None = None,
+) -> Path:
+    """Cleanly install or upgrade Boltu in Programs\\Boltu from a packaged zip payload."""
+    target_dir = installed_dir()
+    staging_dir = target_dir.parent / "Boltu_staging"
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+    safe_extract_archive(archive_path, staging_dir, on_progress=on_progress)
+
+    if target_dir.exists():
+        shutil.rmtree(target_dir, ignore_errors=True)
+    os.replace(staging_dir, target_dir)
+
+    return finalize_installation(
+        target_dir=target_dir,
+        create_desktop_shortcut=create_desktop_shortcut,
+        enable_autostart=enable_autostart,
+    )
+
+
+def _schedule_self_delete(target_dir: Path) -> None:
+    """Delete installed Programs\\Boltu folder shortly after process exit."""
+    if sys.platform != "win32":
+        return
+    expected = installed_dir().resolve()
+    if target_dir.resolve() != expected:
+        return
+    args = f'/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q "{expected}"'
+    ctypes.windll.shell32.ShellExecuteW(None, "open", "cmd.exe", args, None, 0)
+
+
+def uninstall_from_pc(schedule_running_delete: bool = True) -> None:
+    """Remove startup entry, Installed Apps registration, shortcuts, and installed folder."""
     set_windows_autostart(False)
-    for lnk in (start_menu_shortcut_path(), desktop_shortcut_path()):
+    unregister_windows_uninstaller()
+
+    for lnk in (
+        start_menu_shortcut_path(),
+        start_menu_uninstall_shortcut_path(),
+        desktop_shortcut_path(),
+    ):
         try:
             if lnk.exists():
                 lnk.unlink()
         except Exception as exc:
             _LOGGER.debug("Failed removing shortcut %s: %s", lnk, exc)
 
-    exe = installed_exe_path()
-    if exe.exists() and not is_running_from_installed_location():
-        try:
-            exe.unlink()
-            if installed_dir().exists() and not any(installed_dir().iterdir()):
-                installed_dir().rmdir()
-        except Exception as exc:
-            _LOGGER.debug("Failed removing installed exe %s: %s", exe, exc)
+    menu_dir = start_menu_folder()
+    try:
+        if menu_dir.exists() and not any(menu_dir.iterdir()):
+            menu_dir.rmdir()
+    except Exception as exc:
+        _LOGGER.debug("Failed removing Start Menu folder %s: %s", menu_dir, exc)
+
+    install_root = installed_dir()
+    if install_root.exists():
+        if is_running_from_installed_location():
+            if schedule_running_delete:
+                _schedule_self_delete(install_root)
+        else:
+            shutil.rmtree(install_root, ignore_errors=True)

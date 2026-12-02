@@ -20,7 +20,7 @@ from boltu.core.security import ALLOWED_WHISPER_MODELS
 from boltu.engines.nllb_translator import is_nllb_model_cached
 from boltu.engines.whisper_asr import is_whisper_model_cached
 from boltu.system.hotkeys import HOTKEY_PRESETS
-from boltu.system.installer import is_frozen_exe, is_installed_on_pc, is_running_from_installed_location
+from boltu.system.installer import is_frozen_exe, is_installed_on_pc
 from boltu.ui.assets import load_app_icon, load_logo_pixmap
 
 
@@ -155,13 +155,9 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             top.addWidget(pill)
 
         top.addStretch()
-        self._install_top_btn = QtWidgets.QPushButton("Install to PC", objectName="PrimaryAction")
-        self._install_top_btn.clicked.connect(self.install_pc_requested.emit)
-        self._install_top_btn.setVisible(is_frozen_exe() and not is_running_from_installed_location())
         self._engine_pill = QtWidgets.QLabel(self._engine_label(self._config.engine_mode), objectName="BadgePill")
         dock_btn = QtWidgets.QPushButton("Floating Dock")
         dock_btn.clicked.connect(self.toggle_hud_requested.emit)
-        top.addWidget(self._install_top_btn)
         top.addWidget(self._engine_pill)
         top.addWidget(dock_btn)
         return top
@@ -472,15 +468,12 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         pc_lay = QtWidgets.QHBoxLayout(pc_card)
         pc_lay.setContentsMargins(18, 14, 18, 14)
         self._pc_install_status = QtWidgets.QLabel(self._pc_status_text(), objectName="MutedLabel")
-        self._pc_install_btn = QtWidgets.QPushButton("Install / Update on PC")
-        self._pc_install_btn.clicked.connect(self.install_pc_requested.emit)
-        self._pc_uninstall_btn = QtWidgets.QPushButton("Uninstall", objectName="GhostBtn")
+        self._pc_uninstall_btn = QtWidgets.QPushButton("Uninstall Boltu", objectName="DangerAction")
         self._pc_uninstall_btn.clicked.connect(self.uninstall_pc_requested.emit)
         reset_pos_btn = QtWidgets.QPushButton("Reset Bar Position", objectName="GhostBtn")
         reset_pos_btn.clicked.connect(self.reset_hud_pos_requested.emit)
         pc_lay.addWidget(self._pc_install_status, stretch=1)
         pc_lay.addWidget(reset_pos_btn)
-        pc_lay.addWidget(self._pc_install_btn)
         pc_lay.addWidget(self._pc_uninstall_btn)
         layout.addWidget(pc_card)
 
@@ -583,7 +576,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
 
     def refresh_pc_status(self) -> None:
         self._pc_install_status.setText(self._pc_status_text())
-        self._install_top_btn.setVisible(is_frozen_exe() and not is_running_from_installed_location())
+        self._pc_uninstall_btn.setVisible(is_installed_on_pc())
         self._pc_uninstall_btn.setEnabled(is_installed_on_pc())
 
     def set_recording_state(self, recording: bool, status_message: str) -> None:
