@@ -31,7 +31,7 @@ Most voice-dictation apps either cost monthly subscriptions, send your private o
 | 🌐 **Online Fast + Offline Backup** | **Google Speech + Google Translate** (instant, 0-setup) OR **100% Offline** (`Faster-Whisper` + `NLLB-200`) |
 | ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Right Alt`** while speaking (suppressed cleanly so it never triggers app menus or collides with `Caps Lock` / `Ctrl+Alt` shortcuts) |
 | ⚡ **Universal Hardware Support** | Offline mode auto-detects **NVIDIA CUDA (`float16`)** and **CPU-only laptops (`int8`)** |
-| 🌊 **Slim Hover-to-Expand Bar** | Ultra-compact floating pill when idle; **hover** to reveal controls and **drag anywhere** on screen (position saved automatically) |
+| 🌊 **Edge-Aware Hover Floating Bar** | Ultra-compact pill that auto-rotates **horizontally** on top/bottom or **vertically** flush along left/right edges; **hover** to reveal controls & position is saved |
 | 🖥️ **1-Click PC Install & Auto-Start** | Installs to `%LOCALAPPDATA%\Programs\Boltu`, creates Start Menu & Desktop shortcuts, and launches quietly at Windows startup |
 | 🔒 **Zero-Disk Audio & Hygiene** | Microphone audio stays strictly in **RAM** (never saved as `.wav`), strips control chars, and restores clipboard |
 

@@ -1,8 +1,9 @@
-"""Ultra-slim hover-to-reveal, draggable floating bar with live 16-bar waveform."""
+"""Edge-aware, hover-to-reveal, draggable floating bar (horizontal + vertical orientations)."""
 
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -10,9 +11,36 @@ from boltu.core.config import DIRECTION_SHORT_LABELS, DirectionMode
 from boltu.ui.assets import load_logo_pixmap
 from boltu.ui.theme import DIRECTION_COLORS, PALETTE
 
+DockEdge = Literal["top", "bottom", "left", "right", "free"]
+
+
+def resolve_dock_edge(
+    center: QtCore.QPoint,
+    screen_geo: QtCore.QRect,
+    snap_margin: int = 120,
+) -> DockEdge:
+    """Determine whether the floating bar should orient vertically (left/right) or horizontally."""
+    dist_left = abs(center.x() - screen_geo.left())
+    dist_right = abs(screen_geo.right() - center.x())
+    dist_top = abs(center.y() - screen_geo.top())
+    dist_bottom = abs(screen_geo.bottom() - center.y())
+
+    nearest_edge, min_dist = min(
+        (
+            ("left", dist_left),
+            ("right", dist_right),
+            ("top", dist_top),
+            ("bottom", dist_bottom),
+        ),
+        key=lambda item: item[1],
+    )
+    if min_dist <= snap_margin:
+        return nearest_edge  # type: ignore[return-value]
+    return "free"
+
 
 class FloatingHUD(QtWidgets.QWidget):
-    """Tiny idle notch bar that expands on hover or voice activity and remembers position."""
+    """Slim floating bar that auto-aligns horizontally or vertically to the nearest edge."""
 
     stop_requested = QtCore.Signal()
     mic_toggle_requested = QtCore.Signal()
@@ -20,9 +48,16 @@ class FloatingHUD(QtWidgets.QWidget):
     open_studio_requested = QtCore.Signal()
     position_changed = QtCore.Signal(int, int)
 
-    _IDLE_SIZE = QtCore.QSize(78, 16)
-    _HOVER_SIZE = QtCore.QSize(252, 40)
-    _ACTIVE_SIZE = QtCore.QSize(360, 52)
+    _H_IDLE_SIZE = QtCore.QSize(78, 16)
+    _H_HOVER_SIZE = QtCore.QSize(252, 40)
+    _H_ACTIVE_SIZE = QtCore.QSize(360, 52)
+
+    _V_IDLE_SIZE = QtCore.QSize(16, 76)
+    _V_HOVER_SIZE = QtCore.QSize(44, 194)
+    _V_ACTIVE_SIZE = QtCore.QSize(50, 256)
+    _V_TOAST_SIZE = QtCore.QSize(268, 44)
+
+    _EDGE_PAD = 6
 
     def __init__(self) -> None:
         super().__init__(
@@ -39,6 +74,7 @@ class FloatingHUD(QtWidgets.QWidget):
         self._logo_pixmap = load_logo_pixmap(20)
         self._state: str = "ready"  # ready | listening | translating | done | error
         self._hovered: bool = False
+        self._dock_edge: DockEdge = "bottom"
         self._direction: DirectionMode = "bn_to_en"
         self._engine_badge: str = "Google"
         self._tone_label: str = "Desktop"
@@ -50,9 +86,10 @@ class FloatingHUD(QtWidgets.QWidget):
 
         self._anchor_center: QtCore.QPoint | None = None
         self._drag_offset: QtCore.QPoint | None = None
+        self._press_pos: QtCore.QPoint = QtCore.QPoint()
         self._drag_moved: bool = False
 
-        self.setFixedSize(self._IDLE_SIZE)
+        self.setFixedSize(self._H_IDLE_SIZE)
         self._position_default()
 
         self._anim_timer = QtCore.QTimer(self)
@@ -68,6 +105,10 @@ class FloatingHUD(QtWidgets.QWidget):
         self._hover_leave_timer.setSingleShot(True)
         self._hover_leave_timer.timeout.connect(self._end_hover)
 
+    @property
+    def is_vertical(self) -> bool:
+        return self._dock_edge in ("left", "right") and self._state not in ("done", "error")
+
     def _screen_geometry_for_point(self, point: QtCore.QPoint | None = None) -> QtCore.QRect:
         if point is not None:
             screen = QtGui.QGuiApplication.screenAt(point)
@@ -78,22 +119,39 @@ class FloatingHUD(QtWidgets.QWidget):
 
     def _position_default(self) -> None:
         geo = self._screen_geometry_for_point()
-        cx = geo.x() + geo.width() // 2
-        cy = geo.y() + geo.height() - 16
-        self._anchor_center = QtCore.QPoint(cx, cy)
-        self._apply_geometry_around_anchor(self._IDLE_SIZE)
+        self._dock_edge = "bottom"
+        self._anchor_center = QtCore.QPoint(geo.x() + geo.width() // 2, geo.bottom() - 14)
+        self._apply_geometry_around_anchor(self._H_IDLE_SIZE)
 
     def set_saved_position(self, x: int | None, y: int | None) -> None:
-        """Restore saved center anchor position anywhere on any connected display."""
+        """Restore saved center anchor and snap/orient cleanly to nearest edge."""
         if x is None or y is None:
             self._position_default()
             return
         pt = QtCore.QPoint(x, y)
         geo = self._screen_geometry_for_point(pt)
-        cx = max(geo.left() + 40, min(geo.right() - 40, pt.x()))
-        cy = max(geo.top() + 12, min(geo.bottom() - 12, pt.y()))
+        cx = max(geo.left() + 14, min(geo.right() - 14, pt.x()))
+        cy = max(geo.top() + 14, min(geo.bottom() - 14, pt.y()))
         self._anchor_center = QtCore.QPoint(cx, cy)
+        self._snap_anchor_to_edge(geo)
         self._apply_geometry_around_anchor(self._desired_size())
+
+    def _snap_anchor_to_edge(self, geo: QtCore.QRect) -> None:
+        if self._anchor_center is None:
+            return
+        edge = resolve_dock_edge(self._anchor_center, geo)
+        self._dock_edge = edge
+        cx = self._anchor_center.x()
+        cy = self._anchor_center.y()
+        if edge == "left":
+            cx = geo.left() + self._EDGE_PAD + self._V_IDLE_SIZE.width() // 2
+        elif edge == "right":
+            cx = geo.right() - self._EDGE_PAD - self._V_IDLE_SIZE.width() // 2
+        elif edge == "top":
+            cy = geo.top() + self._EDGE_PAD + self._H_IDLE_SIZE.height() // 2
+        elif edge == "bottom":
+            cy = geo.bottom() - self._EDGE_PAD - self._H_IDLE_SIZE.height() // 2
+        self._anchor_center = QtCore.QPoint(cx, cy)
 
     def _apply_geometry_around_anchor(self, target_size: QtCore.QSize) -> None:
         anchor = self._anchor_center
@@ -104,19 +162,37 @@ class FloatingHUD(QtWidgets.QWidget):
             return
 
         geo = self._screen_geometry_for_point(anchor)
-        nx = anchor.x() - target_size.width() // 2
-        ny = anchor.y() - target_size.height() // 2
-        nx = max(geo.left() + 8, min(geo.right() - target_size.width() - 8, nx))
-        ny = max(geo.top() + 8, min(geo.bottom() - target_size.height() - 8, ny))
+        if self._dock_edge == "left":
+            nx = geo.left() + self._EDGE_PAD
+            ny = anchor.y() - target_size.height() // 2
+        elif self._dock_edge == "right":
+            nx = geo.right() - target_size.width() - self._EDGE_PAD
+            ny = anchor.y() - target_size.height() // 2
+        elif self._dock_edge == "top":
+            nx = anchor.x() - target_size.width() // 2
+            ny = geo.top() + self._EDGE_PAD
+        elif self._dock_edge == "bottom":
+            nx = anchor.x() - target_size.width() // 2
+            ny = geo.bottom() - target_size.height() - self._EDGE_PAD
+        else:
+            nx = anchor.x() - target_size.width() // 2
+            ny = anchor.y() - target_size.height() // 2
+
+        nx = max(geo.left() + self._EDGE_PAD, min(geo.right() - target_size.width() - self._EDGE_PAD, nx))
+        ny = max(geo.top() + self._EDGE_PAD, min(geo.bottom() - target_size.height() - self._EDGE_PAD, ny))
         self.setFixedSize(target_size)
         self.move(nx, ny)
 
     def _desired_size(self) -> QtCore.QSize:
+        if self._state in ("done", "error"):
+            return self._V_TOAST_SIZE if self._dock_edge in ("left", "right") else self._H_ACTIVE_SIZE
+        if self._dock_edge in ("left", "right"):
+            if self._state != "ready":
+                return self._V_ACTIVE_SIZE
+            return self._V_HOVER_SIZE if self._hovered else self._V_IDLE_SIZE
         if self._state != "ready":
-            return self._ACTIVE_SIZE
-        if self._hovered:
-            return self._HOVER_SIZE
-        return self._IDLE_SIZE
+            return self._H_ACTIVE_SIZE
+        return self._H_HOVER_SIZE if self._hovered else self._H_IDLE_SIZE
 
     def _sync_size(self) -> None:
         target = self._desired_size()
@@ -207,30 +283,36 @@ class FloatingHUD(QtWidgets.QWidget):
         return QtGui.QColor(DIRECTION_COLORS.get(self._direction, PALETTE["accent_bn_en"]))
 
     def _direction_rect(self) -> QtCore.QRect:
-        if self._state == "ready" and self._hovered:
+        if self._state == "ready" and not self._hovered:
+            return QtCore.QRect()
+        if self.is_vertical:
+            return QtCore.QRect(6, 40 if self._state == "ready" else 38, self.width() - 12, 42)
+        if self._state == "ready":
             return QtCore.QRect(42, 7, 82, 26)
-        if self._state != "ready":
-            return QtCore.QRect(42, 10, 74, 32)
-        return QtCore.QRect()
+        return QtCore.QRect(42, 10, 74, 32)
 
     def _mic_rect(self) -> QtCore.QRect:
-        if self._state == "ready" and self._hovered:
-            return QtCore.QRect(132, 7, 68, 26)
-        return QtCore.QRect()
+        if self._state != "ready" or not self._hovered:
+            return QtCore.QRect()
+        if self.is_vertical:
+            return QtCore.QRect(6, 90, self.width() - 12, 54)
+        return QtCore.QRect(132, 7, 68, 26)
 
     def _action_rect(self) -> QtCore.QRect:
-        if self._state == "ready" and self._hovered:
+        if self._state == "ready" and not self._hovered:
+            return QtCore.QRect()
+        if self.is_vertical:
+            return QtCore.QRect((self.width() - 28) // 2, self.height() - 36, 28, 28)
+        if self._state == "ready":
             return QtCore.QRect(self.width() - 38, 7, 26, 26)
-        if self._state != "ready":
-            return QtCore.QRect(self.width() - 40, 11, 30, 30)
-        return QtCore.QRect()
+        return QtCore.QRect(self.width() - 40, 11, 30, 30)
 
     def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
 
         accent = self._accent_color()
-        radius = self.height() / 2.0 - 1.5
+        radius = min(self.width(), self.height()) / 2.0 - 1.5
         outer = QtCore.QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
 
         alpha = 215 if (self._state == "ready" and not self._hovered) else 245
@@ -239,14 +321,22 @@ class FloatingHUD(QtWidgets.QWidget):
         painter.setPen(QtGui.QPen(border_color, 1.2))
         painter.drawRoundedRect(outer, radius, radius)
 
-        if self._state == "ready" and not self._hovered:
-            self._paint_slim_idle(painter, accent)
-        elif self._state == "ready" and self._hovered:
-            self._paint_hover_bar(painter, accent)
+        if self.is_vertical:
+            if self._state == "ready" and not self._hovered:
+                self._paint_vertical_idle(painter, accent)
+            elif self._state == "ready":
+                self._paint_vertical_hover(painter, accent)
+            else:
+                self._paint_vertical_active(painter, accent)
         else:
-            self._paint_active(painter, accent)
+            if self._state == "ready" and not self._hovered:
+                self._paint_horizontal_idle(painter, accent)
+            elif self._state == "ready":
+                self._paint_horizontal_hover(painter, accent)
+            else:
+                self._paint_horizontal_active(painter, accent)
 
-    def _paint_slim_idle(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
+    def _paint_horizontal_idle(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
         painter.setBrush(accent)
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.drawEllipse(8, 5, 6, 6)
@@ -259,19 +349,29 @@ class FloatingHUD(QtWidgets.QWidget):
             DIRECTION_SHORT_LABELS[self._direction],
         )
 
-    def _paint_hover_bar(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
+    def _paint_vertical_idle(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
+        painter.setBrush(accent)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.drawEllipse(5, 8, 6, 6)
+
+        painter.save()
+        painter.translate(self.width() / 2.0, (self.height() + 12) / 2.0)
+        painter.rotate(-90 if self._dock_edge == "left" else 90)
+        painter.setFont(QtGui.QFont("Segoe UI", 7, QtGui.QFont.Weight.Bold))
+        painter.setPen(QtGui.QColor("#D4D4D8"))
+        painter.drawText(
+            QtCore.QRect(-26, -7, 52, 14),
+            QtCore.Qt.AlignmentFlag.AlignCenter,
+            DIRECTION_SHORT_LABELS[self._direction],
+        )
+        painter.restore()
+
+    def _paint_horizontal_hover(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
         if not self._logo_pixmap.isNull():
             painter.drawPixmap(12, 10, self._logo_pixmap)
 
         dir_rect = self._direction_rect()
-        fill = QtGui.QColor(accent)
-        fill.setAlpha(40)
-        painter.setBrush(fill)
-        painter.setPen(QtGui.QPen(accent, 1.0))
-        painter.drawRoundedRect(dir_rect, 12, 12)
-        painter.setFont(QtGui.QFont("Segoe UI", 8, QtGui.QFont.Weight.Bold))
-        painter.setPen(QtGui.QColor("#FAFAFA"))
-        painter.drawText(dir_rect, QtCore.Qt.AlignmentFlag.AlignCenter, DIRECTION_SHORT_LABELS[self._direction])
+        self._draw_mode_pill(painter, dir_rect, accent, stacked=False)
 
         mic_rect = self._mic_rect()
         painter.setBrush(QtGui.QColor(36, 36, 44))
@@ -281,30 +381,30 @@ class FloatingHUD(QtWidgets.QWidget):
         painter.setPen(QtGui.QColor("#F4F4F5"))
         painter.drawText(mic_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "🎤 Speak")
 
-        act_rect = self._action_rect()
-        painter.setBrush(QtGui.QColor(32, 32, 40))
-        painter.setPen(QtGui.QPen(QtGui.QColor(58, 58, 70), 1.0))
-        painter.drawEllipse(act_rect)
-        painter.setFont(QtGui.QFont("Segoe UI", 9))
-        painter.setPen(QtGui.QColor("#D4D4D8"))
-        painter.drawText(act_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "⌘")
+        self._draw_action_circle(painter, self._action_rect(), "⌘")
 
-    def _paint_active(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
+    def _paint_vertical_hover(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
         if not self._logo_pixmap.isNull():
-            painter.drawPixmap(13, 16, self._logo_pixmap)
+            painter.drawPixmap((self.width() - 20) // 2, 11, self._logo_pixmap)
 
-        dir_rect = self._direction_rect()
-        fill = QtGui.QColor(accent)
-        fill.setAlpha(42)
-        painter.setBrush(fill)
-        painter.setPen(QtGui.QPen(accent, 1.0))
-        painter.drawRoundedRect(dir_rect, 14, 14)
+        self._draw_mode_pill(painter, self._direction_rect(), accent, stacked=True)
 
-        painter.setFont(QtGui.QFont("Segoe UI", 8, QtGui.QFont.Weight.Bold))
-        painter.setPen(QtGui.QColor("#FAFAFA"))
-        painter.drawText(dir_rect, QtCore.Qt.AlignmentFlag.AlignCenter, DIRECTION_SHORT_LABELS[self._direction])
+        mic_rect = self._mic_rect()
+        painter.setBrush(QtGui.QColor(36, 36, 44))
+        painter.setPen(QtGui.QPen(QtGui.QColor(64, 64, 78), 1.0))
+        painter.drawRoundedRect(mic_rect, 12, 12)
+        painter.setFont(QtGui.QFont("Segoe UI", 9, QtGui.QFont.Weight.DemiBold))
+        painter.setPen(QtGui.QColor("#F4F4F5"))
+        painter.drawText(mic_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "🎤\nSay")
+
+        self._draw_action_circle(painter, self._action_rect(), "⌘")
+
+    def _paint_horizontal_active(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
+        if not self._logo_pixmap.isNull():
+            painter.drawPixmap(13, (self.height() - 20) // 2, self._logo_pixmap)
 
         if self._state in ("listening", "translating"):
+            self._draw_mode_pill(painter, self._direction_rect(), accent, stacked=False)
             wave_x = 126
             bar_w = 3.5
             gap = 2.5
@@ -326,7 +426,8 @@ class FloatingHUD(QtWidgets.QWidget):
             painter.setPen(QtGui.QColor("#A1A1AA"))
             painter.drawText(meta_rect.adjusted(0, 18, 0, 0), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, f"{self._tone_label} • {self._engine_badge}")
         else:
-            msg_rect = QtCore.QRect(124, 7, 192, 38)
+            msg_x = 42
+            msg_rect = QtCore.QRect(msg_x, 4, self.width() - msg_x - 42, self.height() - 8)
             painter.setFont(QtGui.QFont("Segoe UI", 9, QtGui.QFont.Weight.DemiBold))
             painter.setPen(QtGui.QColor("#FAFAFA"))
             prefix = "✓ " if self._state == "done" else "! "
@@ -334,27 +435,78 @@ class FloatingHUD(QtWidgets.QWidget):
             painter.drawText(msg_rect.adjusted(0, 0, 0, -14), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, elided)
             painter.setFont(QtGui.QFont("Segoe UI", 7))
             painter.setPen(QtGui.QColor("#A1A1AA"))
-            painter.drawText(msg_rect.adjusted(0, 18, 0, 0), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, f"{self._tone_label} • {self._engine_badge}")
+            painter.drawText(msg_rect.adjusted(0, 16, 0, 0), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, f"{DIRECTION_SHORT_LABELS[self._direction]} • {self._engine_badge}")
 
-        act_rect = self._action_rect()
-        painter.setBrush(QtGui.QColor(38, 38, 46))
-        painter.setPen(QtGui.QPen(QtGui.QColor(64, 64, 78), 1.0))
-        painter.drawEllipse(act_rect)
-        painter.setFont(QtGui.QFont("Segoe UI", 9, QtGui.QFont.Weight.Bold))
+        self._draw_action_circle(
+            painter,
+            QtCore.QRect(self.width() - 38, (self.height() - 28) // 2, 28, 28),
+            "■" if self._state == "listening" else "⌘",
+        )
+
+    def _paint_vertical_active(self, painter: QtGui.QPainter, accent: QtGui.QColor) -> None:
+        if not self._logo_pixmap.isNull():
+            painter.drawPixmap((self.width() - 20) // 2, 10, self._logo_pixmap)
+
+        self._draw_mode_pill(painter, self._direction_rect(), accent, stacked=True)
+
+        wave_y = 92
+        bar_h = 3.5
+        gap = 2.5
+        center_x = self.width() / 2.0
+        for idx, level in enumerate(self._display_bars):
+            bar_w = max(6.0, level * 30.0)
+            by = wave_y + idx * (bar_h + gap)
+            bx = center_x - bar_w / 2.0
+            painter.setBrush(QtGui.QColor("#FFFFFF") if self._state == "listening" else accent)
+            painter.setPen(QtCore.Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(QtCore.QRectF(bx, by, bar_w, bar_h), 1.8, 1.8)
+
+        painter.setFont(QtGui.QFont("Segoe UI", 7, QtGui.QFont.Weight.DemiBold))
+        painter.setPen(QtGui.QColor("#A1A1AA"))
+        short_state = "REC" if self._state == "listening" else "AI..."
+        painter.drawText(QtCore.QRect(4, self.height() - 56, self.width() - 8, 16), QtCore.Qt.AlignmentFlag.AlignCenter, short_state)
+
+        self._draw_action_circle(painter, self._action_rect(), "■" if self._state == "listening" else "⌘")
+
+    def _draw_mode_pill(
+        self,
+        painter: QtGui.QPainter,
+        rect: QtCore.QRect,
+        accent: QtGui.QColor,
+        stacked: bool,
+    ) -> None:
+        fill = QtGui.QColor(accent)
+        fill.setAlpha(40)
+        painter.setBrush(fill)
+        painter.setPen(QtGui.QPen(accent, 1.0))
+        painter.drawRoundedRect(rect, 11, 11)
+        painter.setFont(QtGui.QFont("Segoe UI", 8, QtGui.QFont.Weight.Bold))
         painter.setPen(QtGui.QColor("#FAFAFA"))
-        painter.drawText(act_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "■" if self._state == "listening" else "⌘")
+        label = DIRECTION_SHORT_LABELS[self._direction]
+        if stacked:
+            src, tgt = label.split(" → ")
+            label = f"{src}\n↓\n{tgt}"
+            painter.setFont(QtGui.QFont("Segoe UI", 7, QtGui.QFont.Weight.Bold))
+        painter.drawText(rect, QtCore.Qt.AlignmentFlag.AlignCenter, label)
+
+    @staticmethod
+    def _draw_action_circle(painter: QtGui.QPainter, rect: QtCore.QRect, symbol: str) -> None:
+        painter.setBrush(QtGui.QColor(36, 36, 44))
+        painter.setPen(QtGui.QPen(QtGui.QColor(60, 60, 74), 1.0))
+        painter.drawEllipse(rect)
+        painter.setFont(QtGui.QFont("Segoe UI", 9, QtGui.QFont.Weight.Bold))
+        painter.setPen(QtGui.QColor("#E4E4E7"))
+        painter.drawText(rect, QtCore.Qt.AlignmentFlag.AlignCenter, symbol)
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
-            pos = event.position().toPoint()
             self._drag_moved = False
+            self._press_pos = event.position().toPoint()
             self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            # Keep track of potential click targets on release if not dragged
-            self._press_pos = pos
 
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         if self._drag_offset is not None and (event.buttons() & QtCore.Qt.MouseButton.LeftButton):
-            delta = event.position().toPoint() - getattr(self, "_press_pos", event.position().toPoint())
+            delta = event.position().toPoint() - self._press_pos
             if delta.manhattanLength() > 4:
                 self._drag_moved = True
                 new_top_left = event.globalPosition().toPoint() - self._drag_offset
@@ -370,7 +522,11 @@ class FloatingHUD(QtWidgets.QWidget):
             self._drag_offset = None
             self._drag_moved = False
             if was_dragged and self._anchor_center is not None:
+                geo = self._screen_geometry_for_point(self._anchor_center)
+                self._snap_anchor_to_edge(geo)
+                self._apply_geometry_around_anchor(self._desired_size())
                 self.position_changed.emit(self._anchor_center.x(), self._anchor_center.y())
+                self.update()
                 return
 
             pos = event.position().toPoint()
