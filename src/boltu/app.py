@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -104,7 +105,11 @@ class BoltuController:
         self._active_app_label: str = "Desktop"
         self._busy_translating = False
         self._pending_release: ReleaseInfo | None = None
+        self._last_update_check_mono: float = 0.0
         self._update_progress_dialog: QtWidgets.QProgressDialog | None = None
+        self._periodic_update_timer = QtCore.QTimer(self._app)
+        self._periodic_update_timer.setInterval(2 * 60 * 60 * 1000)
+        self._periodic_update_timer.timeout.connect(lambda: self.check_updates(manual=False))
 
         self._hud = FloatingHUD()
         self._hud.set_always_visible(self._config.always_show_hud)
@@ -232,6 +237,7 @@ class BoltuController:
             self._hud.set_state("ready", "Ready")
         if not self._config.offline_only:
             QtCore.QTimer.singleShot(3500, lambda: self.check_updates(manual=False))
+        self._periodic_update_timer.start()
         return self._app.exec()
 
     def check_updates(self, manual: bool = False) -> None:
@@ -244,6 +250,7 @@ class BoltuController:
                 )
             return
 
+        self._last_update_check_mono = time.monotonic()
         if manual:
             self._studio.set_update_state("Checking GitHub Releases for updates...", busy=True)
 
@@ -373,6 +380,12 @@ class BoltuController:
         self._studio.show()
         self._studio.raise_()
         self._studio.activateWindow()
+        if (
+            not self._config.offline_only
+            and self._pending_release is None
+            and (time.monotonic() - self._last_update_check_mono) > 300.0
+        ):
+            self.check_updates(manual=False)
 
     def _toggle_hud_visibility(self) -> None:
         if self._hud.isVisible():

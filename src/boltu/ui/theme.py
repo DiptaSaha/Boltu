@@ -117,7 +117,7 @@ QPushButton#ModePill {{
     background-color: {PALETTE["bg_card_alt"]};
     border: 1px solid {PALETTE["border"]};
     border-radius: 16px;
-    padding: 6px 14px;
+    padding: 6px 10px;
     color: {PALETTE["text_muted"]};
     font-size: 12px;
     font-weight: 600;

@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtWidgets
 
-from boltu.system.installer import safe_extract_archive
+from boltu.system.installer import _deploy_staging_to_target, safe_extract_archive
 from boltu.system.single_instance import SingleInstanceServer
 
 
@@ -61,3 +61,24 @@ def test_single_instance_prevents_duplicate_server() -> None:
         assert s2.acquire() is False
     finally:
         s1.release()
+
+
+def test_deploy_staging_falls_back_to_copytree_on_winerror5(tmp_path: Path) -> None:
+    staging = tmp_path / "Boltu_staging"
+    target = tmp_path / "Boltu"
+    (staging / "_internal").mkdir(parents=True)
+    (staging / "Boltu.exe").write_text("new-exe", encoding="utf-8")
+    (staging / "_internal" / "app.dll").write_text("new-dll", encoding="utf-8")
+
+    target.mkdir(parents=True)
+    (target / "Boltu.exe").write_text("old-exe", encoding="utf-8")
+
+    def _deny_replace(_src: Path, _dst: Path) -> None:
+        err = PermissionError(13, "Access is denied")
+        err.winerror = 5  # type: ignore[attr-defined]
+        raise err
+
+    _deploy_staging_to_target(staging, target, replace_fn=_deny_replace)
+    assert (target / "Boltu.exe").read_text(encoding="utf-8") == "new-exe"
+    assert (target / "_internal" / "app.dll").read_text(encoding="utf-8") == "new-dll"
+    assert not staging.exists()

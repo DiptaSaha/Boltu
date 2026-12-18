@@ -54,8 +54,8 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
 
         self.setWindowTitle("Boltu — Bangla ↔ English Voice Studio")
         self.setWindowIcon(load_app_icon())
-        self.resize(1020, 680)
-        self.setMinimumSize(860, 580)
+        self.resize(1080, 680)
+        self.setMinimumSize(940, 580)
 
         root = QtWidgets.QWidget(objectName="MainCanvas")
         self.setCentralWidget(root)
@@ -112,10 +112,10 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._nav_group.setExclusive(True)
         nav_items = [
             ("🏠  Home", 0),
-            ("🎨  Style & Tone", 1),
-            ("⚡  Engine & Models", 2),
-            ("⌨️  Hotkeys & PC Setup", 3),
-            ("👤  Creator & About", 4),
+            ("🎨  Style && Tone", 1),
+            ("⚡  Engine && Models", 2),
+            ("⌨️  Hotkeys && PC Setup", 3),
+            ("👤  Creator && About", 4),
         ]
         for idx, (label, page_idx) in enumerate(nav_items):
             btn = QtWidgets.QPushButton(label, objectName="NavBtn")
@@ -165,11 +165,11 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
 
     def _build_top_bar(self) -> QtWidgets.QHBoxLayout:
         top = QtWidgets.QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(6)
 
-        welcome = QtWidgets.QLabel("Welcome back", objectName="PageTitle")
+        welcome = QtWidgets.QLabel("Studio", objectName="PageTitle")
         top.addWidget(welcome)
-        top.addSpacing(12)
+        top.addSpacing(6)
 
         self._mode_group = QtWidgets.QButtonGroup(self)
         self._mode_group.setExclusive(True)
@@ -177,17 +177,21 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         for d in DIRECTION_ORDER:
             pill = QtWidgets.QPushButton(DIRECTION_LABELS[d], objectName="ModePill")
             pill.setCheckable(True)
+            pill.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum, QtWidgets.QSizePolicy.Policy.Fixed)
             pill.clicked.connect(lambda _=False, mode=d: self._on_mode_clicked(mode))
             self._mode_group.addButton(pill)
             self._mode_buttons[d] = pill
             top.addWidget(pill)
 
-        top.addStretch()
+        top.addStretch(1)
         self._update_top_btn = QtWidgets.QPushButton("⬆ Update Available", objectName="PrimaryAction")
         self._update_top_btn.setVisible(False)
+        self._update_top_btn.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum, QtWidgets.QSizePolicy.Policy.Fixed)
         self._update_top_btn.clicked.connect(self.install_update_requested.emit)
         self._engine_pill = QtWidgets.QLabel(self._engine_label(self._config.engine_mode), objectName="BadgePill")
+        self._engine_pill.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum, QtWidgets.QSizePolicy.Policy.Fixed)
         dock_btn = QtWidgets.QPushButton("Floating Dock")
+        dock_btn.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum, QtWidgets.QSizePolicy.Policy.Fixed)
         dock_btn.clicked.connect(self.toggle_hud_requested.emit)
         top.addWidget(self._update_top_btn)
         top.addWidget(self._engine_pill)

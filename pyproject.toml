@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boltu"
-version = "0.3.2"
+version = "0.3.3"
 description = "Offline-first, privacy-hardened bi-directional Bangla <-> English voice-to-text translator for Windows (CPU & NVIDIA CUDA)."
 readme = "README.md"
 license = { text = "MIT" }

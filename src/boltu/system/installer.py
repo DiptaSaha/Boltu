@@ -6,11 +6,27 @@ import ctypes
 import logging
 import os
 import shutil
+import stat
 import sys
+import time
 import uuid
 import zipfile
 from collections.abc import Callable
-from ctypes import POINTER, Structure, byref, c_int, c_long, c_ubyte, c_ulong, c_void_p, c_wchar_p, cast
+from ctypes import (
+    POINTER,
+    Structure,
+    byref,
+    c_int,
+    c_long,
+    c_size_t,
+    c_ubyte,
+    c_uint,
+    c_ulong,
+    c_void_p,
+    c_wchar_p,
+    cast,
+    wintypes,
+)
 from ctypes.wintypes import DWORD, WORD
 from pathlib import Path
 
@@ -310,6 +326,157 @@ def finalize_installation(
     return target_exe
 
 
+class _PROCESSENTRY32W(Structure):
+    _fields_ = [
+        ("dwSize", DWORD),
+        ("cntUsage", DWORD),
+        ("th32ProcessID", DWORD),
+        ("th32DefaultHeapID", c_size_t),
+        ("th32ModuleID", DWORD),
+        ("cntThreads", DWORD),
+        ("th32ParentProcessID", DWORD),
+        ("pcPriClassBase", c_long),
+        ("dwFlags", DWORD),
+        ("szExeFile", ctypes.c_wchar * 260),
+    ]
+
+
+def wait_and_stop_processes_in_dir(target_dir: Path, timeout_seconds: float = 4.0) -> None:
+    """Wait for any running process inside ``target_dir`` to exit, terminating stragglers."""
+    if sys.platform != "win32":
+        return
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return
+    kernel32 = windll.kernel32
+    kernel32.CreateToolhelp32Snapshot.argtypes = [DWORD, DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, POINTER(_PROCESSENTRY32W)]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, POINTER(_PROCESSENTRY32W)]
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.OpenProcess.argtypes = [DWORD, wintypes.BOOL, DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, DWORD, c_wchar_p, POINTER(DWORD)]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, DWORD]
+    kernel32.WaitForSingleObject.restype = DWORD
+    kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, c_uint]
+    kernel32.TerminateProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    th32cs_snapprocess = 0x00000002
+    process_access = 0x1000 | 0x00100000 | 0x0001  # QUERY_LIMITED_INFORMATION | SYNCHRONIZE | TERMINATE
+    wait_object_0 = 0x00000000
+    invalid_handle = wintypes.HANDLE(-1).value
+
+    norm_target = os.path.normcase(os.path.abspath(str(target_dir)))
+    target_prefix = norm_target.rstrip("\\/") + os.sep
+    current_pid = os.getpid()
+
+    snap = kernel32.CreateToolhelp32Snapshot(th32cs_snapprocess, 0)
+    if not snap or snap == invalid_handle:
+        return
+
+    matched_handles: list[int] = []
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        has_entry = bool(kernel32.Process32FirstW(snap, byref(entry)))
+        while has_entry:
+            pid = int(entry.th32ProcessID)
+            if pid not in (0, current_pid):
+                handle = kernel32.OpenProcess(process_access, False, pid)
+                if handle and handle != invalid_handle:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    size = DWORD(len(buf))
+                    if kernel32.QueryFullProcessImageNameW(handle, 0, buf, byref(size)):
+                        norm_exe = os.path.normcase(os.path.abspath(buf.value))
+                        if norm_exe.startswith(target_prefix) or norm_exe == norm_target:
+                            matched_handles.append(handle)
+                        else:
+                            kernel32.CloseHandle(handle)
+                    else:
+                        kernel32.CloseHandle(handle)
+            has_entry = bool(kernel32.Process32NextW(snap, byref(entry)))
+    finally:
+        kernel32.CloseHandle(snap)
+
+    if not matched_handles:
+        return
+
+    deadline = time.monotonic() + max(0.2, timeout_seconds)
+    try:
+        for handle in matched_handles:
+            remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+            if remaining_ms > 0:
+                kernel32.WaitForSingleObject(handle, remaining_ms)
+            if kernel32.WaitForSingleObject(handle, 0) != wait_object_0:
+                _LOGGER.info("Force-terminating lingering process inside %s", target_dir)
+                kernel32.TerminateProcess(handle, 1)
+                kernel32.WaitForSingleObject(handle, 3000)
+    finally:
+        for handle in matched_handles:
+            kernel32.CloseHandle(handle)
+
+
+def _clear_readonly_and_retry(func: Callable[[str], None], path: str, _exc: BaseException) -> None:
+    """Clear read-only file flags on Windows and retry removal."""
+    try:
+        os.chmod(path, stat.S_IWRITE)
+    except OSError as chmod_err:
+        _LOGGER.debug("Could not clear read-only flag on %s: %s", path, chmod_err)
+    func(path)
+
+
+def _rmtree_with_retries(path: Path, attempts: int = 8, delay_seconds: float = 0.25) -> None:
+    """Delete ``path`` recursively, retrying transient Windows file-lock errors."""
+    last_err: OSError | None = None
+    for attempt in range(attempts):
+        if not path.exists():
+            return
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=_clear_readonly_and_retry)
+            else:
+                shutil.rmtree(path, onerror=_clear_readonly_and_retry)
+            return
+        except OSError as err:
+            last_err = err
+            if attempt + 1 < attempts:
+                time.sleep(delay_seconds)
+    if last_err is not None:
+        _LOGGER.warning("Could not fully remove %s (%s)", path, last_err)
+
+
+def _deploy_staging_to_target(
+    staging_dir: Path,
+    target_dir: Path,
+    replace_fn: Callable[[Path, Path], None] = os.replace,
+) -> None:
+    """Atomically promote ``staging_dir`` to ``target_dir``, falling back to copytree on WinError 5."""
+    if target_dir.exists():
+        _rmtree_with_retries(target_dir, attempts=6, delay_seconds=0.25)
+
+    last_err: OSError | None = None
+    for attempt in range(6):
+        try:
+            replace_fn(staging_dir, target_dir)
+            return
+        except OSError as err:
+            last_err = err
+            if target_dir.exists():
+                _rmtree_with_retries(target_dir, attempts=2, delay_seconds=0.2)
+            if attempt + 1 < 6:
+                time.sleep(0.3)
+
+    _LOGGER.warning("Direct staging rename failed (%s); falling back to copytree merge.", last_err)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(staging_dir, target_dir, dirs_exist_ok=True)
+    _rmtree_with_retries(staging_dir, attempts=4, delay_seconds=0.2)
+
+
 def install_from_archive(
     archive_path: Path,
     create_desktop_shortcut: bool = True,
@@ -320,13 +487,11 @@ def install_from_archive(
     target_dir = installed_dir()
     staging_dir = target_dir.parent / "Boltu_staging"
     if staging_dir.exists():
-        shutil.rmtree(staging_dir, ignore_errors=True)
+        _rmtree_with_retries(staging_dir, attempts=4, delay_seconds=0.2)
 
     safe_extract_archive(archive_path, staging_dir, on_progress=on_progress)
-
-    if target_dir.exists():
-        shutil.rmtree(target_dir, ignore_errors=True)
-    os.replace(staging_dir, target_dir)
+    wait_and_stop_processes_in_dir(target_dir, timeout_seconds=4.0)
+    _deploy_staging_to_target(staging_dir, target_dir)
 
     return finalize_installation(
         target_dir=target_dir,
