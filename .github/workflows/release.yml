@@ -1,0 +1,71 @@
+name: Build & Publish Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run test suite & Bandit security scan
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pytest tests
+          bandit -r src
+
+      - name: Generate Windows icon
+        run: |
+          python -c "from PIL import Image; img = Image.open('src/boltu/assets/boltu-logo-256.png').convert('RGBA'); img.save('src/boltu/assets/boltu.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+
+      - name: Build Boltu (--onedir) and BoltuSetup.exe
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed `
+            --name Boltu --icon src\boltu\assets\boltu.ico --paths src `
+            --add-data "src\boltu\assets;boltu\assets" `
+            --collect-all faster_whisper --collect-all ctranslate2 `
+            --collect-all sounddevice --collect-all tokenizers `
+            --collect-all onnxruntime --collect-all speech_recognition `
+            --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 `
+            --hidden-import audioop --hidden-import aifc --hidden-import chunk `
+            src\boltu\__main__.py
+
+          python -c "import shutil; shutil.make_archive('dist/Boltu', 'zip', 'dist/Boltu')"
+
+          pyinstaller --noconfirm --clean --onefile --windowed `
+            --name BoltuSetup --icon src\boltu\assets\boltu.ico --paths src `
+            --add-data "src\boltu\assets;boltu\assets" --add-data "dist\Boltu.zip;payload" `
+            src\boltu\setup_wizard.py
+
+          $hash = (Get-FileHash -Algorithm SHA256 dist\BoltuSetup.exe).Hash.ToLower()
+          "$hash  BoltuSetup.exe" | Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii -NoNewline
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/BoltuSetup.exe
+            dist/SHA256SUMS.txt

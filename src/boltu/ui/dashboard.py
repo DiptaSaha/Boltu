@@ -37,6 +37,8 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
     install_pc_requested = QtCore.Signal()
     uninstall_pc_requested = QtCore.Signal()
     reset_hud_pos_requested = QtCore.Signal()
+    check_updates_requested = QtCore.Signal()
+    install_update_requested = QtCore.Signal()
     config_saved = QtCore.Signal(object)
 
     def __init__(self, config: BoltuConfig, hardware: HardwareProfile) -> None:
@@ -96,7 +98,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             brand_row.addWidget(logo)
         title = QtWidgets.QLabel("Boltu")
         title.setStyleSheet("font-size: 18px; font-weight: 700;")
-        ver = QtWidgets.QLabel("v0.2", objectName="BadgePill")
+        ver = QtWidgets.QLabel(f"v{__version__}", objectName="BadgePill")
         brand_row.addWidget(title)
         brand_row.addStretch()
         brand_row.addWidget(ver)
@@ -179,9 +181,13 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             top.addWidget(pill)
 
         top.addStretch()
+        self._update_top_btn = QtWidgets.QPushButton("⬆ Update Available", objectName="PrimaryAction")
+        self._update_top_btn.setVisible(False)
+        self._update_top_btn.clicked.connect(self.install_update_requested.emit)
         self._engine_pill = QtWidgets.QLabel(self._engine_label(self._config.engine_mode), objectName="BadgePill")
         dock_btn = QtWidgets.QPushButton("Floating Dock")
         dock_btn.clicked.connect(self.toggle_hud_requested.emit)
+        top.addWidget(self._update_top_btn)
         top.addWidget(self._engine_pill)
         top.addWidget(dock_btn)
         return top
@@ -565,6 +571,25 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         l_lay.addLayout(repo_row)
         layout.addWidget(links_card)
 
+        upd_card = QtWidgets.QFrame(objectName="Card")
+        u_lay = QtWidgets.QHBoxLayout(upd_card)
+        u_lay.setContentsMargins(20, 16, 20, 16)
+        u_lay.setSpacing(12)
+        self._update_status_lbl = QtWidgets.QLabel(
+            f"Current Version: v{__version__} — Click Check for Updates to query GitHub Releases.",
+            objectName="MutedLabel",
+        )
+        self._update_status_lbl.setWordWrap(True)
+        self._check_update_btn = QtWidgets.QPushButton("Check for Updates")
+        self._check_update_btn.clicked.connect(self.check_updates_requested.emit)
+        self._apply_update_btn = QtWidgets.QPushButton("Update Now", objectName="PrimaryAction")
+        self._apply_update_btn.setVisible(False)
+        self._apply_update_btn.clicked.connect(self.install_update_requested.emit)
+        u_lay.addWidget(self._update_status_lbl, stretch=1)
+        u_lay.addWidget(self._check_update_btn)
+        u_lay.addWidget(self._apply_update_btn)
+        layout.addWidget(upd_card)
+
         info_card = QtWidgets.QFrame(objectName="Card")
         i_lay = QtWidgets.QVBoxLayout(info_card)
         i_lay.setContentsMargins(20, 16, 20, 16)
@@ -667,6 +692,18 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         if is_frozen_exe():
             return "PC Setup: Running portable — click Install to save permanently on PC"
         return "PC Setup: Running from Python source"
+
+    def set_update_state(self, status_text: str, available_version: str | None = None, busy: bool = False) -> None:
+        self._update_status_lbl.setText(status_text)
+        self._check_update_btn.setEnabled(not busy)
+        if available_version:
+            self._update_top_btn.setText(f"⬆ Update v{available_version}")
+            self._update_top_btn.setVisible(True)
+            self._apply_update_btn.setText(f"Update to v{available_version}")
+            self._apply_update_btn.setVisible(True)
+        else:
+            self._update_top_btn.setVisible(False)
+            self._apply_update_btn.setVisible(False)
 
     def refresh_pc_status(self) -> None:
         self._pc_install_status.setText(self._pc_status_text())

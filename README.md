@@ -34,6 +34,7 @@ Most voice-dictation apps either cost monthly subscriptions, send your private o
 | ⚡ **Universal Hardware Support** | Offline mode auto-detects **NVIDIA CUDA (`float16`)** and **CPU-only laptops (`int8`)** |
 | 🌊 **Edge-Aware Hover Floating Bar** | Ultra-compact pill that auto-rotates **horizontally** on top/bottom or **vertically** flush along left/right edges; **hover** to reveal controls & position is saved |
 | 🖥️ **1-Click PC Install & Auto-Start** | Installs to `%LOCALAPPDATA%\Programs\Boltu`, creates Start Menu & Desktop shortcuts, and launches quietly at Windows startup |
+| 🔄 **1-Click In-App Auto-Updater** | Checks **GitHub Releases**, verifies **SHA-256 checksum**, and seamlessly upgrades Boltu while keeping your settings & offline models |
 | 🔒 **Zero-Disk Audio & Hygiene** | Microphone audio stays strictly in **RAM** (never saved as `.wav`), strips control chars, and restores clipboard |
 
 ---
@@ -151,6 +152,16 @@ $env:PYTHONPATH = "src"
 * **Single-Instance Guard:** Prevents duplicate windows or duplicate floating bars if launched again.
 * **Slim Hover-to-Expand Floating Bar:** Sits discreetly on screen (`78×16 px`). **Hover** over it to reveal the mode switcher, mic button, and Studio shortcut—and **drag it anywhere** on any monitor; Boltu saves your preferred position automatically!
 * **Clean Uninstall:** Uninstall anytime from **Windows Settings → Apps → Installed Apps → Boltu**, **Start Menu → Boltu → Uninstall Boltu**, or **Boltu Studio → Hotkeys & PC Setup → Uninstall Boltu**.
+* **1-Click Updates:** When a new release is published on GitHub Releases, an **`⬆ Update`** button appears in Boltu Studio (or click **Creator & About → Check for Updates**). Boltu downloads `BoltuSetup.exe`, verifies `SHA256SUMS.txt`, and upgrades automatically while keeping your config and offline models intact.
+
+> [!TIP]
+> **For Maintainers — Publishing a New Auto-Update Release:**  
+> Bump `__version__` in `src/boltu/__init__.py` & `pyproject.toml`, commit, and push a version tag:
+> ```powershell
+> git tag v0.3.1
+> git push origin v0.3.1
+> ```
+> GitHub Actions (`.github/workflows/release.yml`) will automatically build `BoltuSetup.exe` + `SHA256SUMS.txt` and publish the GitHub Release for all existing users!
 
 ---
 

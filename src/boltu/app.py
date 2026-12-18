@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
+from boltu import __version__
 from boltu.audio.recorder import AudioRecorder
 from boltu.core.config import (
     DIRECTION_LABELS,
@@ -17,6 +18,7 @@ from boltu.core.config import (
     ConfigManager,
     DirectionMode,
     ToneMode,
+    default_app_data_dir,
 )
 from boltu.core.device import HardwareProfile, resolve_hardware
 from boltu.core.security import apply_offline_env
@@ -38,6 +40,12 @@ from boltu.system.single_instance import (
     send_instance_command,
     stop_existing_instance,
 )
+from boltu.system.updater import (
+    ReleaseInfo,
+    check_for_update,
+    download_update_installer,
+    launch_downloaded_installer,
+)
 from boltu.system.window_context import resolve_context_tone
 from boltu.ui.assets import load_app_icon
 from boltu.ui.dashboard import BoltuStudioWindow
@@ -57,6 +65,10 @@ class _SignalBridge(QtCore.QObject):
     translation_done = QtCore.Signal(object)
     translation_error = QtCore.Signal(str)
     models_download_done = QtCore.Signal(bool, str)
+    update_check_done = QtCore.Signal(object, bool, str)
+    update_download_progress = QtCore.Signal(int)
+    update_download_done = QtCore.Signal(str)
+    update_download_error = QtCore.Signal(str)
 
 
 class BoltuController:
@@ -91,6 +103,8 @@ class BoltuController:
         self._active_tone: ToneMode = "general"
         self._active_app_label: str = "Desktop"
         self._busy_translating = False
+        self._pending_release: ReleaseInfo | None = None
+        self._update_progress_dialog: QtWidgets.QProgressDialog | None = None
 
         self._hud = FloatingHUD()
         self._hud.set_always_visible(self._config.always_show_hud)
@@ -176,6 +190,10 @@ class BoltuController:
         self._signals.translation_done.connect(self._on_translation_done)
         self._signals.translation_error.connect(self._on_translation_error)
         self._signals.models_download_done.connect(self._on_models_download_done)
+        self._signals.update_check_done.connect(self._on_update_check_done)
+        self._signals.update_download_progress.connect(self._on_update_download_progress)
+        self._signals.update_download_done.connect(self._on_update_download_done)
+        self._signals.update_download_error.connect(self._on_update_download_error)
 
         self._hud.stop_requested.connect(self.stop_and_translate)
         self._hud.mic_toggle_requested.connect(lambda: self._studio_dictate_toggle(self._active_direction))
@@ -190,6 +208,8 @@ class BoltuController:
         self._studio.download_models_requested.connect(self.download_models)
         self._studio.uninstall_pc_requested.connect(self._handle_uninstall_from_pc)
         self._studio.reset_hud_pos_requested.connect(self._reset_hud_position)
+        self._studio.check_updates_requested.connect(lambda: self.check_updates(manual=True))
+        self._studio.install_update_requested.connect(self.install_available_update)
         self._studio.config_saved.connect(self.apply_config)
 
         self._tray.open_studio.connect(self._show_studio)
@@ -209,7 +229,115 @@ class BoltuController:
             self._studio.show()
         if self._config.always_show_hud:
             self._hud.set_state("ready", "Ready")
+        if not self._config.offline_only:
+            QtCore.QTimer.singleShot(3500, lambda: self.check_updates(manual=False))
         return self._app.exec()
+
+    def check_updates(self, manual: bool = False) -> None:
+        if self._config.offline_only:
+            if manual:
+                QtWidgets.QMessageBox.information(
+                    self._studio,
+                    "Strict Offline Lock Active",
+                    "Disable 'Strict Offline Lock' in Engine & Models to check GitHub Releases for updates.",
+                )
+            return
+
+        if manual:
+            self._studio.set_update_state("Checking GitHub Releases for updates...", busy=True)
+
+        def _worker() -> None:
+            try:
+                release = check_for_update(current_version=__version__)
+                self._signals.update_check_done.emit(release, manual, "")
+            except Exception as exc:
+                self._signals.update_check_done.emit(None, manual, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_update_check_done(self, release: object, manual: bool, error: str) -> None:
+        if error:
+            if manual:
+                self._studio.set_update_state(f"Update check failed: {error}", busy=False)
+            return
+
+        if isinstance(release, ReleaseInfo):
+            self._pending_release = release
+            self._studio.set_update_state(
+                f"New version available: v{release.version} (you have v{__version__}).",
+                available_version=release.version,
+                busy=False,
+            )
+            if manual:
+                answer = QtWidgets.QMessageBox.question(
+                    self._studio,
+                    f"Update Available — Boltu v{release.version}",
+                    f"Boltu v{release.version} is available on GitHub Releases!\n\n"
+                    "Download, verify SHA-256 checksum, and install the update now?",
+                )
+                if answer == QtWidgets.QMessageBox.StandardButton.Yes:
+                    self.install_available_update()
+            return
+
+        self._pending_release = None
+        if manual:
+            self._studio.set_update_state(
+                f"You are on the latest version (v{__version__}).",
+                available_version=None,
+                busy=False,
+            )
+
+    def install_available_update(self) -> None:
+        release = self._pending_release
+        if release is None:
+            self.check_updates(manual=True)
+            return
+
+        dlg = QtWidgets.QProgressDialog(
+            f"Downloading Boltu v{release.version} from GitHub Releases...",
+            "",
+            0,
+            100,
+            self._studio,
+        )
+        dlg.setWindowTitle("Updating Boltu")
+        dlg.setCancelButton(None)
+        dlg.setWindowModality(QtCore.Qt.WindowModality.ApplicationModal)
+        dlg.setValue(0)
+        dlg.show()
+        self._update_progress_dialog = dlg
+
+        dest_dir = default_app_data_dir() / "updates"
+
+        def _worker() -> None:
+            try:
+                installer_path = download_update_installer(
+                    release=release,
+                    dest_dir=dest_dir,
+                    on_progress=self._signals.update_download_progress.emit,
+                )
+                self._signals.update_download_done.emit(str(installer_path))
+            except Exception as exc:
+                self._signals.update_download_error.emit(str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_update_download_progress(self, percent: int) -> None:
+        if self._update_progress_dialog is not None:
+            self._update_progress_dialog.setValue(percent)
+
+    def _on_update_download_done(self, installer_path_str: str) -> None:
+        if self._update_progress_dialog is not None:
+            self._update_progress_dialog.close()
+            self._update_progress_dialog = None
+        launch_downloaded_installer(Path(installer_path_str))
+        self.shutdown()
+
+    def _on_update_download_error(self, message: str) -> None:
+        if self._update_progress_dialog is not None:
+            self._update_progress_dialog.close()
+            self._update_progress_dialog = None
+        QtWidgets.QMessageBox.warning(self._studio, "Update Failed", message)
 
     def _save_hud_position(self, x: int, y: int) -> None:
         self._config = self._config.model_copy(update={"hud_x": x, "hud_y": y})

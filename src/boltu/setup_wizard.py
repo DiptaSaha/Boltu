@@ -50,14 +50,15 @@ class _InstallWorker(QtCore.QThread):
 
 
 class BoltuSetupWizard(QtWidgets.QDialog):
-    """Sleek dark installer wizard that installs Boltu cleanly into LocalAppData."""
+    """Sleek dark installer wizard that installs or updates Boltu cleanly into LocalAppData."""
 
-    def __init__(self) -> None:
+    def __init__(self, auto_update: bool = False) -> None:
         super().__init__()
+        self._auto_update = auto_update
         self._installed_exe: Path | None = None
         self._worker: _InstallWorker | None = None
 
-        self.setWindowTitle(f"Boltu Setup — v{__version__}")
+        self.setWindowTitle(f"Boltu {'Updater' if auto_update else 'Setup'} — v{__version__}")
         self.setWindowIcon(load_app_icon())
         self.setFixedSize(490, 380)
         self.setObjectName("MainCanvas")
@@ -77,7 +78,10 @@ class BoltuSetupWizard(QtWidgets.QDialog):
 
         title_col = QtWidgets.QVBoxLayout()
         title_col.setSpacing(2)
-        title = QtWidgets.QLabel(f"Install Boltu v{__version__}", objectName="PageTitle")
+        title = QtWidgets.QLabel(
+            f"{'Updating' if auto_update else 'Install'} Boltu v{__version__}",
+            objectName="PageTitle",
+        )
         sub = QtWidgets.QLabel(f"Bangla ↔ English Voice Bridge • by {__author__}", objectName="MutedLabel")
         title_col.addWidget(title)
         title_col.addWidget(sub)
@@ -131,6 +135,9 @@ class BoltuSetupWizard(QtWidgets.QDialog):
         btns.addWidget(self._launch_btn)
         root.addLayout(btns)
 
+        if self._auto_update:
+            QtCore.QTimer.singleShot(250, self._start_install)
+
     def _start_install(self) -> None:
         archive = _payload_archive_path()
         if not archive.is_file():
@@ -162,6 +169,9 @@ class BoltuSetupWizard(QtWidgets.QDialog):
         self._cancel_btn.setText("Close")
         self._cancel_btn.setEnabled(True)
         self._launch_btn.setVisible(True)
+        if self._auto_update:
+            self._status_lbl.setText("✓ Update installed! Relaunching Boltu...")
+            QtCore.QTimer.singleShot(500, self._launch_and_close)
 
     def _on_install_failed(self, err: str) -> None:
         self._install_btn.setEnabled(True)
@@ -185,10 +195,11 @@ class BoltuSetupWizard(QtWidgets.QDialog):
 
 
 def main() -> int:
+    auto_update = "--auto-update" in sys.argv[1:]
     app = QtWidgets.QApplication(sys.argv)
     app.setStyleSheet(APP_STYLESHEET)
     app.setWindowIcon(load_app_icon())
-    wizard = BoltuSetupWizard()
+    wizard = BoltuSetupWizard(auto_update=auto_update)
     wizard.show()
     return app.exec()
 
