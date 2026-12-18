@@ -173,26 +173,18 @@ class GoogleTextTranslator:
         response.raise_for_status()
         return _parse_clients5_t_payload(response.json())
 
-    def _call_clients5_single(self, chunk: str, src_lang: str, tgt_lang: str) -> str:
+    def _call_single_endpoint(
+        self,
+        endpoint: str,
+        client_id: str,
+        chunk: str,
+        src_lang: str,
+        tgt_lang: str,
+    ) -> str:
         response = self._session.get(
-            _CLIENTS5_SINGLE_ENDPOINT,
+            endpoint,
             params={
-                "client": "dict-chrome-ex",
-                "sl": src_lang,
-                "tl": tgt_lang,
-                "dt": "t",
-                "q": chunk,
-            },
-            timeout=self.timeout_sec,
-        )
-        response.raise_for_status()
-        return _parse_single_payload(response.json())
-
-    def _call_gtx_single(self, chunk: str, src_lang: str, tgt_lang: str) -> str:
-        response = self._session.get(
-            _GTX_SINGLE_ENDPOINT,
-            params={
-                "client": "gtx",
+                "client": client_id,
                 "sl": src_lang,
                 "tl": tgt_lang,
                 "dt": "t",
@@ -216,16 +208,26 @@ class GoogleTextTranslator:
         return _parse_mymemory_payload(response.json())
 
     def _translate_chunk(self, chunk: str, src_lang: str, tgt_lang: str) -> str:
-        providers: tuple[tuple[str, Callable[[str, str, str], str]], ...] = (
-            ("clients5/t", self._call_clients5_t),
-            ("clients5/single", self._call_clients5_single),
-            ("gtx/single", self._call_gtx_single),
-            ("mymemory", self._call_mymemory),
+        providers: tuple[tuple[str, Callable[[], str]], ...] = (
+            ("clients5/t", lambda: self._call_clients5_t(chunk, src_lang, tgt_lang)),
+            (
+                "clients5/single",
+                lambda: self._call_single_endpoint(
+                    _CLIENTS5_SINGLE_ENDPOINT, "dict-chrome-ex", chunk, src_lang, tgt_lang
+                ),
+            ),
+            (
+                "gtx/single",
+                lambda: self._call_single_endpoint(
+                    _GTX_SINGLE_ENDPOINT, "gtx", chunk, src_lang, tgt_lang
+                ),
+            ),
+            ("mymemory", lambda: self._call_mymemory(chunk, src_lang, tgt_lang)),
         )
         last_error: Exception | None = None
         for name, fn in providers:
             try:
-                translated = fn(chunk, src_lang, tgt_lang)
+                translated = fn()
                 if translated:
                     return translated
             except Exception as exc:

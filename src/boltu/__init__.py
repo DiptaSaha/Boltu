@@ -1,7 +1,7 @@
 """Boltu: 4-mode Bangla <-> English voice bridge for Windows."""
 
 __app_name__ = "Boltu"
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 __author__ = "Dipta Saha"
 __github_url__ = "https://github.com/DiptaSaha"
 __repo_url__ = "https://github.com/DiptaSaha/Boltu"

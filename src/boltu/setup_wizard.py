@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import ctypes
 import sys
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
 from boltu import __author__, __version__
-from boltu.system.installer import install_from_archive, installed_dir
+from boltu.system.installer import install_from_archive, installed_dir, launch_windows_executable
 from boltu.system.single_instance import stop_existing_instance
 from boltu.ui.assets import load_app_icon, load_logo_pixmap
 from boltu.ui.theme import APP_STYLESHEET
@@ -182,15 +181,8 @@ class BoltuSetupWizard(QtWidgets.QDialog):
         QtWidgets.QMessageBox.warning(self, "Install Failed", err)
 
     def _launch_and_close(self) -> None:
-        if self._installed_exe is not None and self._installed_exe.is_file() and sys.platform == "win32":
-            ctypes.windll.shell32.ShellExecuteW(
-                None,
-                "open",
-                str(self._installed_exe),
-                None,
-                str(self._installed_exe.parent),
-                1,
-            )
+        if self._installed_exe is not None and self._installed_exe.is_file():
+            launch_windows_executable(self._installed_exe)
         self.accept()
 
 

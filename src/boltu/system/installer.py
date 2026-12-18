@@ -47,6 +47,21 @@ def is_frozen_exe() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def launch_windows_executable(exe_path: Path, arguments: str = "") -> None:
+    """Launch a local Windows executable cleanly via ShellExecuteW (no shell=True)."""
+    if sys.platform != "win32":
+        return
+    resolved = exe_path.resolve()
+    ctypes.windll.shell32.ShellExecuteW(
+        None,
+        "open",
+        str(resolved),
+        arguments or None,
+        str(resolved.parent),
+        1,
+    )
+
+
 def installed_dir() -> Path:
     """Return per-user install folder under LocalAppData\\Programs\\Boltu."""
     local_app_data = os.environ.get("LOCALAPPDATA")

@@ -335,6 +335,15 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         cols.addLayout(stats_col)
         return page
 
+    def _make_save_row(self, label: str) -> QtWidgets.QHBoxLayout:
+        """Build a consistent right-aligned primary Save button row."""
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch()
+        btn = QtWidgets.QPushButton(label, objectName="PrimaryAction")
+        btn.clicked.connect(self._emit_saved_config)
+        row.addWidget(btn)
+        return row
+
     def _build_style_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(page)
@@ -373,13 +382,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
             )
         )
         layout.addWidget(info)
-
-        save_row = QtWidgets.QHBoxLayout()
-        save_row.addStretch()
-        btn = QtWidgets.QPushButton("Save Style Settings", objectName="PrimaryAction")
-        btn.clicked.connect(self._emit_saved_config)
-        save_row.addWidget(btn)
-        layout.addLayout(save_row)
+        layout.addLayout(self._make_save_row("Save Style Settings"))
         layout.addStretch()
         return page
 
@@ -428,13 +431,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         form.addRow("Offline Cache:", self._cache_status_lbl)
         form.addRow("", self._download_btn)
         layout.addWidget(card)
-
-        save_row = QtWidgets.QHBoxLayout()
-        save_row.addStretch()
-        btn = QtWidgets.QPushButton("Save & Apply Engine", objectName="PrimaryAction")
-        btn.clicked.connect(self._emit_saved_config)
-        save_row.addWidget(btn)
-        layout.addLayout(save_row)
+        layout.addLayout(self._make_save_row("Save & Apply Engine"))
         layout.addStretch()
         return page
 
@@ -506,13 +503,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         pc_lay.addWidget(reset_pos_btn)
         pc_lay.addWidget(self._pc_uninstall_btn)
         layout.addWidget(pc_card)
-
-        save_row = QtWidgets.QHBoxLayout()
-        save_row.addStretch()
-        btn = QtWidgets.QPushButton("Save & Apply Settings", objectName="PrimaryAction")
-        btn.clicked.connect(self._emit_saved_config)
-        save_row.addWidget(btn)
-        layout.addLayout(save_row)
+        layout.addLayout(self._make_save_row("Save & Apply Settings"))
         layout.addStretch()
         return page
 

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import os
 import re
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +13,7 @@ import requests
 
 from boltu import __version__
 from boltu.core.security import validate_safe_subpath
+from boltu.system.installer import launch_windows_executable
 
 GITHUB_OWNER = "DiptaSaha"
 GITHUB_REPO = "Boltu"
@@ -215,14 +214,4 @@ def download_update_installer(
 
 def launch_downloaded_installer(installer_path: Path) -> None:
     """Launch downloaded BoltuSetup.exe in seamless --auto-update mode on Windows."""
-    if sys.platform != "win32":
-        return
-    resolved = installer_path.resolve()
-    ctypes.windll.shell32.ShellExecuteW(
-        None,
-        "open",
-        str(resolved),
-        "--auto-update",
-        str(resolved.parent),
-        1,
-    )
+    launch_windows_executable(installer_path, arguments="--auto-update")

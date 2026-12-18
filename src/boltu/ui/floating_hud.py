@@ -405,17 +405,7 @@ class FloatingHUD(QtWidgets.QWidget):
 
         if self._state in ("listening", "translating"):
             self._draw_mode_pill(painter, self._direction_rect(), accent, stacked=False)
-            wave_x = 126
-            bar_w = 3.5
-            gap = 2.5
-            center_y = self.height() / 2.0
-            for idx, level in enumerate(self._display_bars):
-                bar_h = max(4.0, level * 26.0)
-                bx = wave_x + idx * (bar_w + gap)
-                by = center_y - bar_h / 2.0
-                painter.setBrush(QtGui.QColor("#FFFFFF") if self._state == "listening" else accent)
-                painter.setPen(QtCore.Qt.PenStyle.NoPen)
-                painter.drawRoundedRect(QtCore.QRectF(bx, by, bar_w, bar_h), 1.8, 1.8)
+            self._draw_waveform(painter, accent, vertical=False)
 
             meta_rect = QtCore.QRect(228, 7, 88, 38)
             painter.setFont(QtGui.QFont("Segoe UI", 9, QtGui.QFont.Weight.DemiBold))
@@ -448,18 +438,7 @@ class FloatingHUD(QtWidgets.QWidget):
             painter.drawPixmap((self.width() - 20) // 2, 10, self._logo_pixmap)
 
         self._draw_mode_pill(painter, self._direction_rect(), accent, stacked=True)
-
-        wave_y = 92
-        bar_h = 3.5
-        gap = 2.5
-        center_x = self.width() / 2.0
-        for idx, level in enumerate(self._display_bars):
-            bar_w = max(6.0, level * 30.0)
-            by = wave_y + idx * (bar_h + gap)
-            bx = center_x - bar_w / 2.0
-            painter.setBrush(QtGui.QColor("#FFFFFF") if self._state == "listening" else accent)
-            painter.setPen(QtCore.Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(QtCore.QRectF(bx, by, bar_w, bar_h), 1.8, 1.8)
+        self._draw_waveform(painter, accent, vertical=True)
 
         painter.setFont(QtGui.QFont("Segoe UI", 7, QtGui.QFont.Weight.DemiBold))
         painter.setPen(QtGui.QColor("#A1A1AA"))
@@ -467,6 +446,28 @@ class FloatingHUD(QtWidgets.QWidget):
         painter.drawText(QtCore.QRect(4, self.height() - 56, self.width() - 8, 16), QtCore.Qt.AlignmentFlag.AlignCenter, short_state)
 
         self._draw_action_circle(painter, self._action_rect(), "■" if self._state == "listening" else "⌘")
+
+    def _draw_waveform(self, painter: QtGui.QPainter, accent: QtGui.QColor, vertical: bool) -> None:
+        """Render the 16-bar equalizer either horizontally or vertically."""
+        brush = QtGui.QColor("#FFFFFF") if self._state == "listening" else accent
+        painter.setBrush(brush)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        bar_thickness = 3.5
+        gap = 2.5
+        if vertical:
+            center_x = self.width() / 2.0
+            for idx, level in enumerate(self._display_bars):
+                bar_w = max(6.0, level * 30.0)
+                by = 92 + idx * (bar_thickness + gap)
+                bx = center_x - bar_w / 2.0
+                painter.drawRoundedRect(QtCore.QRectF(bx, by, bar_w, bar_thickness), 1.8, 1.8)
+        else:
+            center_y = self.height() / 2.0
+            for idx, level in enumerate(self._display_bars):
+                bar_h = max(4.0, level * 26.0)
+                bx = 126 + idx * (bar_thickness + gap)
+                by = center_y - bar_h / 2.0
+                painter.drawRoundedRect(QtCore.QRectF(bx, by, bar_thickness, bar_h), 1.8, 1.8)
 
     def _draw_mode_pill(
         self,
