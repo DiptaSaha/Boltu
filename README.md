@@ -30,7 +30,7 @@ Most voice-dictation apps either cost monthly subscriptions, send your private o
 | :--- | :--- |
 | 🔄 **4-Mode Voice Engine** | `BN → EN`, `EN → BN`, `BN → BN` (Bangla dictation), and `EN → EN` (English dictation) |
 | 🌐 **Online Fast + Offline Backup** | **Google Speech + Google Translate** (instant, 0-setup) OR **100% Offline** (`Faster-Whisper` + `NLLB-200`) |
-| ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Right Alt`** while speaking (suppressed cleanly so it never triggers app menus or collides with `Caps Lock` / `Ctrl+Alt` shortcuts) |
+| ⌨️ **Conflict-Free Push-to-Talk** | Hold **`Right Alt`** while speaking, or customize any key/combo with the **🎹 Record Key** picker in Settings (never collides with `Caps Lock` / `Ctrl+Alt`) |
 | ⚡ **Universal Hardware Support** | Offline mode auto-detects **NVIDIA CUDA (`float16`)** and **CPU-only laptops (`int8`)** |
 | 🌊 **Edge-Aware Hover Floating Bar** | Ultra-compact pill that auto-rotates **horizontally** on top/bottom or **vertically** flush along left/right edges; **hover** to reveal controls & position is saved |
 | 🖥️ **1-Click PC Install & Auto-Start** | Installs to `%LOCALAPPDATA%\Programs\Boltu`, creates Start Menu & Desktop shortcuts, and launches quietly at Windows startup |
@@ -139,7 +139,7 @@ $env:PYTHONPATH = "src"
 
 1. Click inside the text box of **Slack**, **WhatsApp**, **Gmail**, or any Windows app.
 2. **Hold `Right Alt`** (or your chosen preset like `Right Ctrl` / `F8` / `Pause`) while speaking — release when finished!
-   * *Tip:* You can customize presets anytime inside **Hotkeys & Privacy** without touching `Caps Lock` or browser shortcuts.
+   * *Tip:* You can choose presets or click **🎹 Record Key** inside **Hotkeys & PC Setup** and press any key/combo without touching `Caps Lock` or browser shortcuts.
 3. Press **`F9`** (or click a mode pill on the **Floating Dock** or **Boltu Studio**) to switch between all **4 modes**:
    * **`বাংলা → English`** | **`English → বাংলা`** | **`বাংলা → বাংলা`** | **`English → English`**
 4. Boltu transcribes & translates in RAM and **automatically pastes** clean text where your cursor is, then restores your previous clipboard!

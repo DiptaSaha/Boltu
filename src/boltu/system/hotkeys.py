@@ -50,8 +50,36 @@ _SINGLE_KEY_VKS: dict[str, int] = {
     "<pause>": 0x13,
     "<scroll_lock>": 0x91,
     "<insert>": 0x2D,
-    **{f"<f{i}>": 0x6F + i for i in range(1, 13)},
+    "<home>": 0x24,
+    "<end>": 0x23,
+    "<page_up>": 0x21,
+    "<page_down>": 0x22,
+    **{f"<f{i}>": 0x6F + i for i in range(1, 25)},
 }
+
+_FRIENDLY_TOKEN_NAMES: dict[str, str] = {
+    "<alt_r>": "Right Alt",
+    "<ctrl_r>": "Right Ctrl",
+    "<caps_lock>": "Caps Lock",
+    "<scroll_lock>": "Scroll Lock",
+    "<page_up>": "Page Up",
+    "<page_down>": "Page Down",
+    "<cmd>": "Win",
+}
+
+
+def format_friendly_hotkey(hk: str) -> str:
+    """Format a canonical hotkey string like '<ctrl>+<space>' into a readable label."""
+    parts = [p.strip() for p in hk.lower().split("+") if p.strip()]
+    if not parts:
+        return hk
+    formatted: list[str] = []
+    for part in parts:
+        if part in _FRIENDLY_TOKEN_NAMES:
+            formatted.append(_FRIENDLY_TOKEN_NAMES[part])
+        else:
+            formatted.append(part.strip("<>").replace("_", " ").title())
+    return " + ".join(formatted)
 
 
 def parse_hotkey_combo(combo: str) -> frozenset[str]:
@@ -142,6 +170,7 @@ class HotkeyManager:
         self._ptt_held = False
         self._toggle_latch = False
         self._switch_latch = False
+        self._paused: bool = False
         self._listener: keyboard.Listener | None = None
 
         self._primary_combo = parse_hotkey_combo(hotkey_primary)
@@ -163,6 +192,22 @@ class HotkeyManager:
             self._switch_vk = resolve_single_vk(self._switch_combo)
             self._trigger_mode = trigger_mode
             self._suppress_primary = suppress_primary
+            self._pressed.clear()
+            self._is_active = False
+            self._ptt_held = False
+            self._toggle_latch = False
+            self._switch_latch = False
+
+    @property
+    def is_paused(self) -> bool:
+        """Return True when global hotkey processing is temporarily paused."""
+        with self._lock:
+            return self._paused
+
+    def set_paused(self, paused: bool) -> None:
+        """Temporarily pause/resume hotkey matching (e.g. while recording a new hotkey)."""
+        with self._lock:
+            self._paused = paused
             self._pressed.clear()
             self._is_active = False
             self._ptt_held = False
@@ -216,6 +261,8 @@ class HotkeyManager:
         should_suppress = False
 
         with self._lock:
+            if self._paused:
+                return True
             if self._primary_vk is not None and vk == self._primary_vk:
                 should_suppress = self._suppress_primary
                 if is_down:
@@ -274,6 +321,8 @@ class HotkeyManager:
 
         action: str | None = None
         with self._lock:
+            if self._paused:
+                return
             self._pressed.add(token)
             if self._primary_vk is None and self._primary_combo.issubset(self._pressed):
                 action = self._on_primary_down_locked()
@@ -296,6 +345,8 @@ class HotkeyManager:
 
         action: str | None = None
         with self._lock:
+            if self._paused:
+                return
             self._pressed.discard(token)
             if self._primary_vk is None and not self._primary_combo.issubset(self._pressed):
                 action = self._on_primary_up_locked()

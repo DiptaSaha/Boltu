@@ -210,6 +210,7 @@ class BoltuController:
         self._studio.reset_hud_pos_requested.connect(self._reset_hud_position)
         self._studio.check_updates_requested.connect(lambda: self.check_updates(manual=True))
         self._studio.install_update_requested.connect(self.install_available_update)
+        self._studio.hotkey_capture_toggled.connect(self._hotkeys.set_paused)
         self._studio.config_saved.connect(self.apply_config)
 
         self._tray.open_studio.connect(self._show_studio)

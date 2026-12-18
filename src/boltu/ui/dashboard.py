@@ -21,9 +21,10 @@ from boltu.core.device import HardwareProfile
 from boltu.core.security import ALLOWED_WHISPER_MODELS
 from boltu.engines.nllb_translator import is_nllb_model_cached
 from boltu.engines.whisper_asr import is_whisper_model_cached
-from boltu.system.hotkeys import HOTKEY_PRESETS
+from boltu.system.hotkeys import HOTKEY_PRESETS, format_friendly_hotkey
 from boltu.system.installer import is_frozen_exe, is_installed_on_pc
 from boltu.ui.assets import load_app_icon, load_logo_pixmap
+from boltu.ui.hotkey_recorder import HotkeyRecorderField
 
 
 class BoltuStudioWindow(QtWidgets.QMainWindow):
@@ -39,6 +40,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
     reset_hud_pos_requested = QtCore.Signal()
     check_updates_requested = QtCore.Signal()
     install_update_requested = QtCore.Signal()
+    hotkey_capture_toggled = QtCore.Signal(bool)
     config_saved = QtCore.Signal(object)
 
     def __init__(self, config: BoltuConfig, hardware: HardwareProfile) -> None:
@@ -153,7 +155,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         chk_layout.setSpacing(6)
         chk_layout.addWidget(QtWidgets.QLabel("ACTIVE SETUP", objectName="SectionTitle"))
         self._side_engine_lbl = QtWidgets.QLabel(f"✓ {self._engine_label(self._config.engine_mode)}", objectName="MutedLabel")
-        self._side_hotkey_lbl = QtWidgets.QLabel(f"✓ Hold {self._friendly_hotkey(self._config.hotkey_primary)}", objectName="MutedLabel")
+        self._side_hotkey_lbl = QtWidgets.QLabel(f"✓ Hold {format_friendly_hotkey(self._config.hotkey_primary)}", objectName="MutedLabel")
         self._side_privacy_lbl = QtWidgets.QLabel("✓ RAM-Only Audio", objectName="MutedLabel")
         chk_layout.addWidget(self._side_engine_lbl)
         chk_layout.addWidget(self._side_hotkey_lbl)
@@ -208,7 +210,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         hero_text = QtWidgets.QVBoxLayout()
         hero_text.setSpacing(4)
         self._hero_title = QtWidgets.QLabel(
-            f"Hold {self._friendly_hotkey(self._config.hotkey_primary)} anywhere to speak"
+            f"Hold {format_friendly_hotkey(self._config.hotkey_primary)} anywhere to speak"
         )
         self._hero_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #FFFFFF;")
         self._hero_sub = QtWidgets.QLabel(
@@ -275,7 +277,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._feed_layout.setContentsMargins(0, 0, 4, 0)
         self._feed_layout.setSpacing(8)
         self._empty_feed_lbl = QtWidgets.QLabel(
-            "No dictations yet in this session. Hold Right Alt (or click Test Voice) and speak!",
+            f"No dictations yet in this session. Hold {format_friendly_hotkey(self._config.hotkey_primary)} (or click Test Voice) and speak!",
             objectName="MutedLabel",
         )
         self._feed_layout.addWidget(self._empty_feed_lbl)
@@ -308,8 +310,8 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         hk_lay.setContentsMargins(16, 16, 16, 16)
         hk_lay.setSpacing(6)
         hk_lay.addWidget(QtWidgets.QLabel("CONTROLS", objectName="SectionTitle"))
-        self._right_hk_lbl = QtWidgets.QLabel(f"Speak: Hold {self._friendly_hotkey(self._config.hotkey_primary)}")
-        self._right_sw_lbl = QtWidgets.QLabel(f"Switch Mode: {self._friendly_hotkey(self._config.hotkey_switch_mode)}", objectName="MutedLabel")
+        self._right_hk_lbl = QtWidgets.QLabel(f"Speak: Hold {format_friendly_hotkey(self._config.hotkey_primary)}")
+        self._right_sw_lbl = QtWidgets.QLabel(f"Switch Mode: {format_friendly_hotkey(self._config.hotkey_switch_mode)}", objectName="MutedLabel")
         hk_tip = QtWidgets.QLabel("Tip: Right Alt sits next to Spacebar and never conflicts with browser tabs.", objectName="MutedLabel")
         hk_tip.setWordWrap(True)
         hk_lay.addWidget(self._right_hk_lbl)
@@ -453,8 +455,15 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._preset_combo.setCurrentIndex(p_idx if p_idx >= 0 else self._preset_combo.count() - 1)
         self._preset_combo.currentIndexChanged.connect(self._on_preset_changed)
 
-        self._hk_primary = QtWidgets.QLineEdit(self._config.hotkey_primary)
-        self._hk_switch = QtWidgets.QLineEdit(self._config.hotkey_switch_mode)
+        self._hk_primary = HotkeyRecorderField(self._config.hotkey_primary)
+        self._hk_switch = HotkeyRecorderField(self._config.hotkey_switch_mode)
+        self._hk_primary.recording_toggled.connect(
+            lambda active: self._on_recorder_toggled(self._hk_primary, active)
+        )
+        self._hk_switch.recording_toggled.connect(
+            lambda active: self._on_recorder_toggled(self._hk_switch, active)
+        )
+        self._hk_primary.hotkey_changed.connect(self._on_primary_hotkey_recorded)
 
         self._trigger_combo = QtWidgets.QComboBox()
         self._trigger_combo.addItems(["push_to_talk", "toggle"])
@@ -599,7 +608,23 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
     def _on_preset_changed(self) -> None:
         code = self._preset_combo.currentData()
         if code and code != "__custom__":
-            self._hk_primary.setText(str(code))
+            self._hk_primary.set_hotkey(str(code))
+
+    def _on_primary_hotkey_recorded(self, code: str) -> None:
+        with QtCore.QSignalBlocker(self._preset_combo):
+            idx = self._preset_combo.findData(code)
+            self._preset_combo.setCurrentIndex(
+                idx if idx >= 0 else self._preset_combo.count() - 1
+            )
+
+    def _on_recorder_toggled(self, source: HotkeyRecorderField, active: bool) -> None:
+        if active:
+            other = self._hk_switch if source is self._hk_primary else self._hk_primary
+            if other.is_recording():
+                other.cancel_recording()
+        self.hotkey_capture_toggled.emit(
+            self._hk_primary.is_recording() or self._hk_switch.is_recording()
+        )
 
     def _on_mode_clicked(self, mode: DirectionMode) -> None:
         self._active_direction = mode
@@ -618,19 +643,14 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
     def _engine_label(engine_mode: str) -> str:
         return "🌐 Google Fast" if engine_mode == "online_google" else "🔒 Offline Local"
 
-    @staticmethod
-    def _friendly_hotkey(hk: str) -> str:
-        return (
-            hk.replace("<caps_lock>", "Caps Lock")
-            .replace("<alt_r>", "Right Alt")
-            .replace("<ctrl_r>", "Right Ctrl")
-            .replace("<", "")
-            .replace(">", "")
-            .title()
-        )
-
     def _emit_saved_config(self) -> None:
+        self._hk_primary.cancel_recording()
+        self._hk_switch.cancel_recording()
         try:
+            primary_hk = self._hk_primary.value()
+            switch_hk = self._hk_switch.value()
+            if primary_hk == switch_hk:
+                raise ValueError("Primary Speak Hotkey and Cycle Mode Hotkey must be different keys.")
             updated = BoltuConfig(
                 engine_mode=self._engine_combo.currentData(),
                 whisper_model=self._whisper_combo.currentText(),  # type: ignore[arg-type]
@@ -639,8 +659,8 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
                 compute_type=self._config.compute_type,
                 default_direction=self._default_dir_combo.currentData(),
                 bn_to_en_strategy=self._strategy_combo.currentText(),  # type: ignore[arg-type]
-                hotkey_primary=self._hk_primary.text(),
-                hotkey_switch_mode=self._hk_switch.text(),
+                hotkey_primary=primary_hk,
+                hotkey_switch_mode=switch_hk,
                 trigger_mode=self._trigger_combo.currentText(),  # type: ignore[arg-type]
                 suppress_primary_key=self._suppress_chk.isChecked(),
                 tone_mode=self._tone_combo.currentText(),  # type: ignore[arg-type]
@@ -667,8 +687,8 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
 
     def _refresh_badges_from_config(self, cfg: BoltuConfig) -> None:
         eng_lbl = self._engine_label(cfg.engine_mode)
-        hk_lbl = self._friendly_hotkey(cfg.hotkey_primary)
-        sw_lbl = self._friendly_hotkey(cfg.hotkey_switch_mode)
+        hk_lbl = format_friendly_hotkey(cfg.hotkey_primary)
+        sw_lbl = format_friendly_hotkey(cfg.hotkey_switch_mode)
         self._engine_pill.setText(eng_lbl)
         self._side_engine_lbl.setText(f"✓ {eng_lbl}")
         self._side_hotkey_lbl.setText(f"✓ Hold {hk_lbl}")
@@ -739,7 +759,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
 
         if not self._dictation_rows:
             self._empty_feed_lbl = QtWidgets.QLabel(
-                "No dictations yet in this session. Hold Right Alt (or click Test Voice) and speak!",
+                f"No dictations yet in this session. Hold {format_friendly_hotkey(self._config.hotkey_primary)} (or click Test Voice) and speak!",
                 objectName="MutedLabel",
             )
             self._feed_layout.addWidget(self._empty_feed_lbl)
