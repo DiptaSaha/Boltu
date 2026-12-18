@@ -7,7 +7,13 @@ from typing import Literal
 import numpy as np
 
 from boltu.engines.base import ASRResult
-from boltu.engines.google_engine import _chunk_text
+from boltu.engines.google_engine import (
+    GoogleTextTranslator,
+    _chunk_text,
+    _parse_clients5_t_payload,
+    _parse_mymemory_payload,
+    _parse_single_payload,
+)
 from boltu.engines.pipeline import BoltuPipeline, format_for_tone
 from boltu.system.hotkeys import parse_hotkey_combo, resolve_single_vk
 from boltu.system.window_context import resolve_context_tone
@@ -120,3 +126,41 @@ def test_format_for_tone_hotkeys_and_chunking() -> None:
 
     chunks = _chunk_text("word " * 1000, limit=100)
     assert all(len(c) <= 100 for c in chunks)
+
+
+def test_google_translator_parsers_and_429_fallback() -> None:
+    assert _parse_clients5_t_payload(["Hello world"]) == "Hello world"
+    assert _parse_clients5_t_payload([["Hello world", "bn"]]) == "Hello world"
+    assert _parse_single_payload([[["Hello ", "হ্যালো"], ["world", "বিশ্ব"]]]) == "Hello world"
+    assert _parse_mymemory_payload({"responseData": {"translatedText": "Hi"}, "quotaFinished": False}) == "Hi"
+
+    class _FakeResponse:
+        def __init__(self, status: int, payload: object) -> None:
+            self._status = status
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            if self._status >= 400:
+                raise RuntimeError(f"HTTP {self._status}")
+
+        def json(self) -> object:
+            return self._payload
+
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.headers: dict[str, str] = {}
+            self.calls: list[str] = []
+
+        def get(self, url: str, params=None, timeout=10.0) -> _FakeResponse:
+            del params, timeout
+            self.calls.append(url)
+            if "translate_a/t" in url:
+                return _FakeResponse(429, {})
+            if "clients5.google.com/translate_a/single" in url:
+                return _FakeResponse(200, [[["I am fine", "আমি ভালো আছি"]]])
+            return _FakeResponse(500, {})
+
+    session = _FakeSession()
+    translator = GoogleTextTranslator(session=session)  # type: ignore[arg-type]
+    assert translator.translate("আমি ভালো আছি", "bn", "en") == "I am fine"
+    assert len(session.calls) == 2
