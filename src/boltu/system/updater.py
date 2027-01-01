@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,8 +22,20 @@ LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}
 ALLOWED_RELEASE_PREFIX = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/"
 
 INSTALLER_ASSET_NAME = "BoltuSetup.exe"
+LINUX_ASSET_NAME = "Boltu-Linux-x86_64.tar.gz"
+MACOS_ASSET_NAME = "Boltu-macOS.dmg"
 CHECKSUMS_ASSET_NAME = "SHA256SUMS.txt"
 MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024  # 500 MB safety cap
+
+
+def platform_installer_asset_name(platform: str | None = None) -> str:
+    """Return the official GitHub Release asset filename for the current operating system."""
+    plat = platform or sys.platform
+    if plat == "win32":
+        return INSTALLER_ASSET_NAME
+    if plat == "darwin":
+        return MACOS_ASSET_NAME
+    return LINUX_ASSET_NAME
 
 _SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)")
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
@@ -93,6 +106,7 @@ def check_for_update(
     current_version: str = __version__,
     timeout_sec: float = 8.0,
     session: requests.Session | None = None,
+    platform: str | None = None,
 ) -> ReleaseInfo | None:
     """Query GitHub Releases API and return ReleaseInfo if a newer release is available."""
     client = session or requests.Session()
@@ -119,6 +133,7 @@ def check_for_update(
     if not isinstance(assets, list):
         return None
 
+    expected_asset_name = platform_installer_asset_name(platform)
     setup_url: str | None = None
     checksums_url: str | None = None
     for asset in assets:
@@ -126,7 +141,7 @@ def check_for_update(
             continue
         name = str(asset.get("name") or "").strip()
         dl_url = str(asset.get("browser_download_url") or "").strip()
-        if name == INSTALLER_ASSET_NAME and dl_url:
+        if name == expected_asset_name and dl_url:
             setup_url = validate_release_url(dl_url)
         elif name == CHECKSUMS_ASSET_NAME and dl_url:
             checksums_url = validate_release_url(dl_url)
@@ -140,7 +155,7 @@ def check_for_update(
         release_notes=str(payload.get("body") or "").strip()[:1500],
         html_url=str(payload.get("html_url") or f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases"),
         setup_asset_url=setup_url,
-        setup_asset_name=INSTALLER_ASSET_NAME,
+        setup_asset_name=expected_asset_name,
         checksums_url=checksums_url,
     )
 
@@ -213,5 +228,10 @@ def download_update_installer(
 
 
 def launch_downloaded_installer(installer_path: Path) -> None:
-    """Launch downloaded BoltuSetup.exe in seamless --auto-update mode on Windows."""
-    launch_windows_executable(installer_path, arguments="--auto-update")
+    """Launch downloaded Windows installer or open the macOS/Linux release package."""
+    if sys.platform == "win32":
+        launch_windows_executable(installer_path, arguments="--auto-update")
+        return
+    from PySide6 import QtCore, QtGui
+
+    QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(installer_path)))

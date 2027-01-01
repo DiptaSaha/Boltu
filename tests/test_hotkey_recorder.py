@@ -36,7 +36,10 @@ def _make_key_event(
 
 
 def test_format_friendly_hotkey() -> None:
-    assert format_friendly_hotkey("<alt_r>") == "Right Alt"
+    assert format_friendly_hotkey("<alt_r>", platform="win32") == "Right Alt"
+    assert format_friendly_hotkey("<alt_r>", platform="darwin") == "Right Option"
+    assert format_friendly_hotkey("<cmd>+<space>", platform="darwin") == "Cmd + Space"
+    assert format_friendly_hotkey("<cmd>+<space>", platform="linux") == "Super + Space"
     assert format_friendly_hotkey("<ctrl_r>") == "Right Ctrl"
     assert format_friendly_hotkey("<ctrl>+<space>") == "Ctrl + Space"
     assert format_friendly_hotkey("<f9>") == "F9"

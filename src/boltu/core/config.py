@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -54,12 +55,20 @@ DIRECTION_ORDER: tuple[DirectionMode, ...] = (
 )
 
 
-def default_app_data_dir() -> Path:
-    """Return per-user local data directory for Boltu configuration and models."""
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    if local_app_data:
-        return Path(local_app_data) / "Boltu"
-    return Path.home() / ".boltu"
+def default_app_data_dir(platform: str | None = None) -> Path:
+    """Return per-user local data directory for Boltu on Windows, macOS, and Linux."""
+    plat = platform or sys.platform
+    if plat == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return Path(local_app_data) / "Boltu"
+        return Path.home() / "AppData" / "Local" / "Boltu"
+    if plat == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Boltu"
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    if xdg_data:
+        return Path(xdg_data) / "boltu"
+    return Path.home() / ".local" / "share" / "boltu"
 
 
 class BoltuConfig(BaseModel):

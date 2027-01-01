@@ -110,7 +110,7 @@ def test_check_for_update_and_verified_download(tmp_path: Path) -> None:
                 return _FakeResp(content=payload_bytes)
             return _FakeResp(status=404)
 
-    rel = check_for_update(current_version="0.3.0", session=_FakeSession())  # type: ignore[arg-type]
+    rel = check_for_update(current_version="0.3.0", session=_FakeSession(), platform="win32")  # type: ignore[arg-type]
     assert isinstance(rel, ReleaseInfo)
     assert rel.version == "0.4.0"
 

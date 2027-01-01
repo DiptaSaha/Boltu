@@ -14,8 +14,49 @@ _APP_TONE_RULES: tuple[tuple[tuple[str, ...], ToneMode, str], ...] = (
 )
 
 
+def _get_macos_foreground_app() -> str:
+    try:
+        from AppKit import NSWorkspace  # type: ignore[import-not-found]
+
+        active = NSWorkspace.sharedWorkspace().frontmostApplication()
+        return str(active.localizedName() or "") if active is not None else ""
+    except Exception:
+        return ""
+
+
+def _get_linux_x11_window_title() -> str:
+    try:
+        from Xlib import X, display  # type: ignore[import-not-found]
+
+        dpy = display.Display()
+        try:
+            focus = dpy.get_input_focus().focus
+            if not focus or isinstance(focus, int):
+                return ""
+            wm_name = focus.get_wm_name()
+            if wm_name:
+                return str(wm_name)
+            wm_class = focus.get_wm_class()
+            if wm_class:
+                return " ".join(str(part) for part in wm_class if part)
+            net_wm_name = dpy.intern_atom("_NET_WM_NAME")
+            prop = focus.get_full_property(net_wm_name, X.AnyPropertyType)
+            if prop and prop.value:
+                val = prop.value
+                return val.decode("utf-8", errors="ignore") if isinstance(val, bytes) else str(val)
+            return ""
+        finally:
+            dpy.close()
+    except Exception:
+        return ""
+
+
 def get_foreground_window_title() -> str:
-    """Return the active window title on Windows without spawning external processes."""
+    """Return the active window title on Windows, macOS, or Linux X11 without spawning subprocesses."""
+    if sys.platform == "darwin":
+        return _get_macos_foreground_app()
+    if sys.platform.startswith("linux"):
+        return _get_linux_x11_window_title()
     if sys.platform != "win32":
         return ""
     try:

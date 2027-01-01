@@ -68,14 +68,23 @@ _FRIENDLY_TOKEN_NAMES: dict[str, str] = {
 }
 
 
-def format_friendly_hotkey(hk: str) -> str:
-    """Format a canonical hotkey string like '<ctrl>+<space>' into a readable label."""
+def format_friendly_hotkey(hk: str, platform: str | None = None) -> str:
+    """Format a canonical hotkey string like '<ctrl>+<space>' into an OS-aware readable label."""
+    plat = platform or sys.platform
     parts = [p.strip() for p in hk.lower().split("+") if p.strip()]
     if not parts:
         return hk
+    os_overrides: dict[str, str] = {}
+    if plat == "darwin":
+        os_overrides = {"<alt_r>": "Right Option", "<alt>": "Option", "<cmd>": "Cmd"}
+    elif plat.startswith("linux"):
+        os_overrides = {"<cmd>": "Super"}
+
     formatted: list[str] = []
     for part in parts:
-        if part in _FRIENDLY_TOKEN_NAMES:
+        if part in os_overrides:
+            formatted.append(os_overrides[part])
+        elif part in _FRIENDLY_TOKEN_NAMES:
             formatted.append(_FRIENDLY_TOKEN_NAMES[part])
         else:
             formatted.append(part.strip("<>").replace("_", " ").title())
@@ -175,8 +184,8 @@ class HotkeyManager:
 
         self._primary_combo = parse_hotkey_combo(hotkey_primary)
         self._switch_combo = parse_hotkey_combo(hotkey_switch_mode)
-        self._primary_vk = resolve_single_vk(self._primary_combo)
-        self._switch_vk = resolve_single_vk(self._switch_combo)
+        self._primary_vk = resolve_single_vk(self._primary_combo) if sys.platform == "win32" else None
+        self._switch_vk = resolve_single_vk(self._switch_combo) if sys.platform == "win32" else None
 
     def update_config(
         self,
@@ -188,8 +197,8 @@ class HotkeyManager:
         with self._lock:
             self._primary_combo = parse_hotkey_combo(hotkey_primary)
             self._switch_combo = parse_hotkey_combo(hotkey_switch_mode)
-            self._primary_vk = resolve_single_vk(self._primary_combo)
-            self._switch_vk = resolve_single_vk(self._switch_combo)
+            self._primary_vk = resolve_single_vk(self._primary_combo) if sys.platform == "win32" else None
+            self._switch_vk = resolve_single_vk(self._switch_combo) if sys.platform == "win32" else None
             self._trigger_mode = trigger_mode
             self._suppress_primary = suppress_primary
             self._pressed.clear()

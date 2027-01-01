@@ -1,13 +1,19 @@
-"""Single-instance guard combining Windows Named Mutex with Qt QLocalServer IPC."""
+"""Single-instance guard combining OS kernel locks (Win32 Mutex / POSIX flock) with Qt QLocalServer IPC."""
 
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
+import tempfile
 import time
 from collections.abc import Callable
+from pathlib import Path
+from typing import IO
 
 from PySide6 import QtCore, QtNetwork
+
+_LOGGER = logging.getLogger(__name__)
 
 _IPC_SERVER_NAME = "BoltuDesktopVoiceBridgeIPC"
 _WIN32_MUTEX_NAME = "Local\\BoltuDesktopVoiceBridgeMutex"
@@ -60,6 +66,7 @@ class SingleInstanceServer(QtCore.QObject):
         self._mutex_name = mutex_name
         self._ipc_name = ipc_name
         self._mutex_handle: int | None = None
+        self._posix_lock_file: IO[str] | None = None
         self._server = QtNetwork.QLocalServer(self)
         self._server.newConnection.connect(self._handle_connection)
 
@@ -69,7 +76,7 @@ class SingleInstanceServer(QtCore.QObject):
         self._on_quit = on_quit
 
     def acquire(self) -> bool:
-        """Acquire kernel mutex and start IPC server; returns False if already running."""
+        """Acquire kernel lock and start IPC server; returns False if already running."""
         if sys.platform == "win32":
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
             handle = kernel32.CreateMutexW(None, False, self._mutex_name)
@@ -81,8 +88,16 @@ class SingleInstanceServer(QtCore.QObject):
                 return False
             self._mutex_handle = int(handle)
         else:
-            if send_instance_command("PING", timeout_ms=250):
+            import fcntl
+
+            lock_path = Path(tempfile.gettempdir()) / f"{self._ipc_name}.lock"
+            lock_fh = lock_path.open("a+", encoding="utf-8")
+            try:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                lock_fh.close()
                 return False
+            self._posix_lock_file = lock_fh
 
         QtNetwork.QLocalServer.removeServer(self._ipc_name)
         return self._server.listen(self._ipc_name)
@@ -95,6 +110,16 @@ class SingleInstanceServer(QtCore.QObject):
             if sys.platform == "win32" and self._mutex_handle is not None:
                 ctypes.windll.kernel32.CloseHandle(self._mutex_handle)
                 self._mutex_handle = None
+            if self._posix_lock_file is not None:
+                try:
+                    import fcntl
+
+                    fcntl.flock(self._posix_lock_file.fileno(), fcntl.LOCK_UN)
+                except OSError as exc:
+                    _LOGGER.debug("POSIX lock unlock warning: %s", exc)
+                finally:
+                    self._posix_lock_file.close()
+                    self._posix_lock_file = None
 
     def _handle_connection(self) -> None:
         while self._server.hasPendingConnections():

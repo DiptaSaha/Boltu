@@ -1,11 +1,14 @@
-"""Single source of truth for building slim Boltu (--onedir), BoltuSetup.exe, and SHA256SUMS.txt."""
+"""Single source of truth for building Boltu release packages on Windows, Linux, and macOS."""
 
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -41,7 +44,6 @@ COMMON_EXCLUDES: tuple[str, ...] = (
     "PySide6.QtSvgWidgets",
 )
 
-# Relative paths inside dist/Boltu/_internal that are unused on Windows 2D Qt + Google/Whisper.
 PRUNE_DIRS: tuple[str, ...] = (
     "speech_recognition/pocketsphinx-data",
     "PySide6/translations",
@@ -50,12 +52,34 @@ PRUNE_DIRS: tuple[str, ...] = (
     "PIL",
 )
 
-PRUNE_FILES: tuple[str, ...] = (
-    "speech_recognition/flac-linux-x86",
-    "speech_recognition/flac-linux-x86_64",
-    "speech_recognition/flac-mac",
-    "PySide6/opengl32sw.dll",
-)
+
+def _prune_files_for_platform() -> tuple[str, ...]:
+    """Only prune non-target OS binaries so each platform keeps its own flac binary."""
+    if sys.platform == "win32":
+        return (
+            "speech_recognition/flac-linux-x86",
+            "speech_recognition/flac-linux-x86_64",
+            "speech_recognition/flac-mac",
+            "PySide6/opengl32sw.dll",
+        )
+    if sys.platform == "darwin":
+        return (
+            "speech_recognition/flac-win32.exe",
+            "speech_recognition/flac-linux-x86",
+            "speech_recognition/flac-linux-x86_64",
+        )
+    return (
+        "speech_recognition/flac-win32.exe",
+        "speech_recognition/flac-mac",
+    )
+
+
+def _pynput_hidden_imports() -> tuple[str, ...]:
+    if sys.platform == "win32":
+        return ("pynput.keyboard._win32", "pynput.mouse._win32")
+    if sys.platform == "darwin":
+        return ("pynput.keyboard._darwin", "pynput.mouse._darwin")
+    return ("pynput.keyboard._xorg", "pynput.mouse._xorg")
 
 
 def _run(cmd: list[str]) -> None:
@@ -64,18 +88,29 @@ def _run(cmd: list[str]) -> None:
 
 
 def generate_icon() -> Path:
-    """Generate multi-resolution Windows .ico from bundled 256px PNG logo."""
-    from PIL import Image
-
+    """Generate platform-appropriate app icon (.ico on Windows, .icns on macOS, .png on Linux)."""
     png_path = ASSETS_DIR / "boltu-logo-256.png"
-    ico_path = ASSETS_DIR / "boltu.ico"
-    img = Image.open(png_path).convert("RGBA")
-    img.save(
-        ico_path,
-        format="ICO",
-        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
-    )
-    return ico_path
+    if sys.platform == "win32":
+        from PIL import Image
+
+        ico_path = ASSETS_DIR / "boltu.ico"
+        img = Image.open(png_path).convert("RGBA")
+        img.save(
+            ico_path,
+            format="ICO",
+            sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+        )
+        return ico_path
+
+    if sys.platform == "darwin":
+        from PIL import Image
+
+        icns_path = ASSETS_DIR / "boltu.icns"
+        img = Image.open(png_path).convert("RGBA")
+        img.save(icns_path, format="ICNS")
+        return icns_path
+
+    return png_path
 
 
 def _exclude_flags(extra: tuple[str, ...] = ()) -> list[str]:
@@ -86,14 +121,16 @@ def _exclude_flags(extra: tuple[str, ...] = ()) -> list[str]:
 
 
 def prune_bundle(internal_dir: Path) -> None:
-    """Remove unused non-Windows binaries, PocketSphinx weights, and software OpenGL bloat."""
+    """Remove unused foreign-OS binaries, PocketSphinx weights, and software OpenGL bloat."""
+    if not internal_dir.is_dir():
+        return
     reclaimed = 0
     for rel in PRUNE_DIRS:
         target = internal_dir / rel
         if target.is_dir():
             reclaimed += sum(f.stat().st_size for f in target.rglob("*") if f.is_file())
             shutil.rmtree(target, ignore_errors=True)
-    for rel in PRUNE_FILES:
+    for rel in _prune_files_for_platform():
         target = internal_dir / rel
         if target.is_file():
             reclaimed += target.stat().st_size
@@ -111,83 +148,75 @@ def zip_bundle(source_dir: Path, zip_path: Path) -> None:
     print(f"[build] Created {zip_path.name} ({zip_path.stat().st_size / (1024 * 1024):.1f} MB).", flush=True)
 
 
-def write_sha256sums(installer_path: Path) -> Path:
-    """Generate SHA256SUMS.txt alongside BoltuSetup.exe for the auto-updater."""
+def write_sha256sums(artifact_path: Path, platform_tag: str) -> Path:
+    """Generate SHA256SUMS-<platform>.txt (and SHA256SUMS.txt) alongside the release artifact."""
     hasher = hashlib.sha256()
-    with installer_path.open("rb") as fh:
+    with artifact_path.open("rb") as fh:
         while chunk := fh.read(65536):
             hasher.update(chunk)
     digest = hasher.hexdigest().lower()
-    sums_path = installer_path.parent / "SHA256SUMS.txt"
-    sums_path.write_text(f"{digest}  {installer_path.name}", encoding="ascii")
-    print(f"[build] SHA-256: {digest}  {installer_path.name}", flush=True)
-    return sums_path
+    line = f"{digest}  {artifact_path.name}\n"
+
+    platform_sums = artifact_path.parent / f"SHA256SUMS-{platform_tag}.txt"
+    platform_sums.write_text(line, encoding="ascii")
+    (artifact_path.parent / "SHA256SUMS.txt").write_text(line, encoding="ascii")
+    print(f"[build] SHA-256: {digest}  {artifact_path.name}", flush=True)
+    return platform_sums
 
 
-def main() -> int:
-    pyinstaller = [sys.executable, "-m", "PyInstaller"]
-    ico_path = generate_icon()
+def _build_base_app(pyinstaller: list[str], icon_path: Path) -> None:
+    """Stage 1: Build fast-launch Boltu (--onedir) for the current OS."""
+    data_sep = os.pathsep
+    hidden_flags: list[str] = []
+    for mod in (*_pynput_hidden_imports(), "audioop", "aifc", "chunk"):
+        hidden_flags.extend(["--hidden-import", mod])
 
-    for folder in (DIST_DIR, BUILD_DIR):
-        if folder.exists():
-            shutil.rmtree(folder, ignore_errors=True)
+    cmd = [
+        *pyinstaller,
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--windowed",
+        "--name",
+        "Boltu",
+        "--icon",
+        str(icon_path),
+        "--paths",
+        str(SRC_DIR),
+        "--add-data",
+        f"{ASSETS_DIR}{data_sep}boltu/assets",
+        "--collect-all",
+        "faster_whisper",
+        "--collect-all",
+        "ctranslate2",
+        "--collect-all",
+        "sounddevice",
+        "--collect-all",
+        "tokenizers",
+        "--collect-all",
+        "onnxruntime",
+        "--collect-all",
+        "speech_recognition",
+        *hidden_flags,
+        *_exclude_flags(("onnxruntime.transformers", "onnxruntime.quantization")),
+        "--distpath",
+        str(DIST_DIR),
+        "--workpath",
+        str(BUILD_DIR),
+        "--specpath",
+        str(ROOT),
+        str(SRC_DIR / "boltu" / "__main__.py"),
+    ]
+    if sys.platform == "darwin":
+        cmd.extend(["--osx-bundle-identifier", "com.diptasaha.boltu"])
+    _run(cmd)
 
-    # Stage 1: Fast-launch Boltu (--onedir)
-    _run(
-        [
-            *pyinstaller,
-            "--noconfirm",
-            "--clean",
-            "--onedir",
-            "--windowed",
-            "--name",
-            "Boltu",
-            "--icon",
-            str(ico_path),
-            "--paths",
-            str(SRC_DIR),
-            "--add-data",
-            f"{ASSETS_DIR};boltu\\assets",
-            "--collect-all",
-            "faster_whisper",
-            "--collect-all",
-            "ctranslate2",
-            "--collect-all",
-            "sounddevice",
-            "--collect-all",
-            "tokenizers",
-            "--collect-all",
-            "onnxruntime",
-            "--collect-all",
-            "speech_recognition",
-            "--hidden-import",
-            "pynput.keyboard._win32",
-            "--hidden-import",
-            "pynput.mouse._win32",
-            "--hidden-import",
-            "audioop",
-            "--hidden-import",
-            "aifc",
-            "--hidden-import",
-            "chunk",
-            *_exclude_flags(("onnxruntime.transformers", "onnxruntime.quantization")),
-            "--distpath",
-            str(DIST_DIR),
-            "--workpath",
-            str(BUILD_DIR),
-            "--specpath",
-            str(ROOT),
-            str(SRC_DIR / "boltu" / "__main__.py"),
-        ]
-    )
 
+def _package_windows(pyinstaller: list[str], icon_path: Path) -> Path:
     prune_bundle(DIST_DIR / "Boltu" / "_internal")
-
-    # Stage 2: Max-compression payload zip
     payload_zip = DIST_DIR / "Boltu.zip"
     zip_bundle(DIST_DIR / "Boltu", payload_zip)
 
-    # Stage 3: Standalone BoltuSetup.exe installer wizard
     _run(
         [
             *pyinstaller,
@@ -198,7 +227,7 @@ def main() -> int:
             "--name",
             "BoltuSetup",
             "--icon",
-            str(ico_path),
+            str(icon_path),
             "--paths",
             str(SRC_DIR),
             "--add-data",
@@ -224,11 +253,96 @@ def main() -> int:
             str(SRC_DIR / "boltu" / "setup_wizard.py"),
         ]
     )
-
     installer_exe = DIST_DIR / "BoltuSetup.exe"
-    write_sha256sums(installer_exe)
+    write_sha256sums(installer_exe, "windows")
+    return installer_exe
+
+
+def _package_linux() -> Path:
+    bundle_dir = DIST_DIR / "Boltu"
+    prune_bundle(bundle_dir / "_internal")
+
+    install_sh = bundle_dir / "install.sh"
+    install_sh.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n'
+        'INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/boltu/app"\n'
+        'DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"\n'
+        'mkdir -p "$INSTALL_DIR" "$DESKTOP_DIR"\n'
+        'rm -rf "$INSTALL_DIR"\n'
+        'cp -a "$SCRIPT_DIR" "$INSTALL_DIR"\n'
+        'cat > "$DESKTOP_DIR/boltu.desktop" <<EOF\n'
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Boltu\n"
+        "Comment=Bangla <-> English Voice Bridge\n"
+        'Exec="$INSTALL_DIR/Boltu"\n'
+        'Icon=$INSTALL_DIR/_internal/boltu/assets/boltu-logo-256.png\n'
+        "Terminal=false\n"
+        "Categories=Utility;Audio;\n"
+        "EOF\n"
+        'chmod +x "$INSTALL_DIR/Boltu"\n'
+        'echo "Boltu installed to $INSTALL_DIR. Launch it from your application menu or run: $INSTALL_DIR/Boltu"\n',
+        encoding="utf-8",
+    )
+    install_sh.chmod(install_sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    archive_path = DIST_DIR / "Boltu-Linux-x86_64.tar.gz"
+    with tarfile.open(archive_path, "w:gz", compresslevel=9) as tf:
+        tf.add(bundle_dir, arcname="Boltu")
+    write_sha256sums(archive_path, "linux")
+    return archive_path
+
+
+def _package_macos() -> Path:
+    app_bundle = DIST_DIR / "Boltu.app"
+    prune_bundle(app_bundle / "Contents" / "Frameworks")
+    prune_bundle(app_bundle / "Contents" / "Resources")
+
+    # Ad-hoc sign so Apple Silicon macOS allows launching after Gatekeeper approval.
+    _run(["codesign", "--force", "--deep", "--sign", "-", str(app_bundle)])
+
+    dmg_path = DIST_DIR / "Boltu-macOS.dmg"
+    if dmg_path.exists():
+        dmg_path.unlink()
+    _run(
+        [
+            "hdiutil",
+            "create",
+            "-volname",
+            "Boltu",
+            "-srcfolder",
+            str(app_bundle),
+            "-ov",
+            "-format",
+            "UDZO",
+            str(dmg_path),
+        ]
+    )
+    write_sha256sums(dmg_path, "macos")
+    return dmg_path
+
+
+def main() -> int:
+    pyinstaller = [sys.executable, "-m", "PyInstaller"]
+    icon_path = generate_icon()
+
+    for folder in (DIST_DIR, BUILD_DIR):
+        if folder.exists():
+            shutil.rmtree(folder, ignore_errors=True)
+
+    _build_base_app(pyinstaller, icon_path)
+
+    if sys.platform == "win32":
+        artifact = _package_windows(pyinstaller, icon_path)
+    elif sys.platform == "darwin":
+        artifact = _package_macos()
+    else:
+        artifact = _package_linux()
+
     print(
-        f"[build] Done! {installer_exe} ({installer_exe.stat().st_size / (1024 * 1024):.1f} MB)",
+        f"[build] Done! {artifact} ({artifact.stat().st_size / (1024 * 1024):.1f} MB)",
         flush=True,
     )
     return 0

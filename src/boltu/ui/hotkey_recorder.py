@@ -51,19 +51,19 @@ def qt_key_to_boltu_token(
     if key == int(QtCore.Qt.Key.Key_CapsLock) or native_vk == 0x14:
         return ("<caps_lock>", False)
 
-    # Modifier keys (distinguish Right Alt / Right Ctrl via VK or extended scancode bit 0x0100)
+    # Modifier keys (distinguish Right Alt/Option & Right Ctrl across Windows, macOS, and Linux X11)
     if (
-        native_vk == 0xA5
+        native_vk in (0xA5, 0xFFEA)
         or key == int(QtCore.Qt.Key.Key_AltGr)
-        or (key == int(QtCore.Qt.Key.Key_Alt) and (native_scancode & 0x0100) != 0)
+        or (key == int(QtCore.Qt.Key.Key_Alt) and ((native_scancode & 0x0100) != 0 or native_vk == 0x3D))
     ):
         return ("<alt_r>", True)
 
     if native_vk == 0xA4 or key == int(QtCore.Qt.Key.Key_Alt):
         return ("<alt>", True)
 
-    if native_vk == 0xA3 or (
-        key == int(QtCore.Qt.Key.Key_Control) and (native_scancode & 0x0100) != 0
+    if native_vk in (0xA3, 0xFFE4) or (
+        key == int(QtCore.Qt.Key.Key_Control) and ((native_scancode & 0x0100) != 0 or native_vk == 0x3E)
     ):
         return ("<ctrl_r>", True)
 

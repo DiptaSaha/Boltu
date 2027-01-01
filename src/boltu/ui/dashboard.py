@@ -485,7 +485,7 @@ class BoltuStudioWindow(QtWidgets.QMainWindow):
         self._always_hud_chk = QtWidgets.QCheckBox("Keep slim hover-to-expand Floating Bar visible on screen")
         self._always_hud_chk.setChecked(self._config.always_show_hud)
 
-        self._autostart_chk = QtWidgets.QCheckBox("Start Boltu automatically when Windows turns on (minimized)")
+        self._autostart_chk = QtWidgets.QCheckBox("Start Boltu automatically on system sign-in (minimized)")
         self._autostart_chk.setChecked(self._config.auto_start_windows)
 
         self._max_sec_spin = QtWidgets.QSpinBox()

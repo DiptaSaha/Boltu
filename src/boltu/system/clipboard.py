@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 
@@ -14,8 +15,14 @@ from boltu.core.security import sanitize_injected_text
 _LOGGER = logging.getLogger(__name__)
 
 
+def paste_modifier_key(platform: str | None = None) -> Key:
+    """Return Cmd on macOS and Ctrl on Windows/Linux for clipboard paste injection."""
+    plat = platform or sys.platform
+    return Key.cmd if plat == "darwin" else Key.ctrl
+
+
 class ClipboardInjector:
-    """Safely copies sanitized text and triggers Ctrl+V without clobbering user clipboard."""
+    """Safely copies sanitized text and triggers Ctrl+V / Cmd+V without clobbering user clipboard."""
 
     def __init__(self, restore_delay_sec: float = 0.45) -> None:
         self._keyboard = Controller()
@@ -45,7 +52,7 @@ class ClipboardInjector:
 
         if auto_paste:
             time.sleep(0.06)
-            with self._keyboard.pressed(Key.ctrl):
+            with self._keyboard.pressed(paste_modifier_key()):
                 self._keyboard.press("v")
                 self._keyboard.release("v")
 

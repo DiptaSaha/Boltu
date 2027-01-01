@@ -1,10 +1,11 @@
-"""Windows PC installation, shortcuts, Apps & Features uninstall entry, and auto-start."""
+"""Cross-platform PC installation, shortcuts, uninstall registration, and system auto-start."""
 
 from __future__ import annotations
 
 import ctypes
 import logging
 import os
+import plistlib
 import shutil
 import stat
 import sys
@@ -78,16 +79,29 @@ def launch_windows_executable(exe_path: Path, arguments: str = "") -> None:
     )
 
 
-def installed_dir() -> Path:
-    """Return per-user install folder under LocalAppData\\Programs\\Boltu."""
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
-    return base / "Programs" / "Boltu"
+def installed_dir(platform: str | None = None) -> Path:
+    """Return per-user install folder on Windows, macOS, or Linux."""
+    plat = platform or sys.platform
+    if plat == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
+        return base / "Programs" / "Boltu"
+    if plat == "darwin":
+        return Path.home() / "Applications" / "Boltu.app"
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg_data) if xdg_data else (Path.home() / ".local" / "share")
+    return base / "boltu" / "app"
 
 
-def installed_exe_path() -> Path:
-    """Return canonical installed executable path."""
-    return installed_dir() / "Boltu.exe"
+def installed_exe_path(platform: str | None = None) -> Path:
+    """Return canonical installed executable path for the target OS."""
+    plat = platform or sys.platform
+    root = installed_dir(plat)
+    if plat == "win32":
+        return root / "Boltu.exe"
+    if plat == "darwin":
+        return root / "Contents" / "MacOS" / "Boltu"
+    return root / "Boltu"
 
 
 def start_menu_folder() -> Path:
@@ -192,39 +206,85 @@ def create_windows_shortcut(
         release_sl(shell_link)
 
 
-def set_windows_autostart(enabled: bool, exe_path: Path | None = None) -> None:
-    """Enable or disable Boltu auto-start on Windows sign-in via HKCU Run."""
-    if sys.platform != "win32":
-        return
-    import winreg
+def _linux_autostart_file() -> Path:
+    xdg_config = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg_config) if xdg_config else (Path.home() / ".config")
+    return base / "autostart" / "boltu.desktop"
 
+
+def _macos_launch_agent_file() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / "com.diptasaha.boltu.plist"
+
+
+def set_windows_autostart(enabled: bool, exe_path: Path | None = None) -> None:
+    """Enable or disable Boltu auto-start on system sign-in (Windows, Linux, and macOS)."""
     target = exe_path or installed_exe_path()
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
+
+    if sys.platform == "win32":
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                command = f'"{target}" --minimized'
+                winreg.SetValueEx(key, _REG_VALUE_NAME, 0, winreg.REG_SZ, command)
+            else:
+                try:
+                    winreg.DeleteValue(key, _REG_VALUE_NAME)
+                except FileNotFoundError:
+                    _LOGGER.debug("Windows autostart registry value already absent.")
+        return
+
+    if sys.platform == "darwin":
+        plist_path = _macos_launch_agent_file()
         if enabled:
-            command = f'"{target}" --minimized'
-            winreg.SetValueEx(key, _REG_VALUE_NAME, 0, winreg.REG_SZ, command)
-        else:
-            try:
-                winreg.DeleteValue(key, _REG_VALUE_NAME)
-            except FileNotFoundError:
-                pass
+            plist_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "Label": "com.diptasaha.boltu",
+                "ProgramArguments": [str(target), "--minimized"],
+                "RunAtLoad": True,
+                "KeepAlive": False,
+            }
+            plist_path.write_bytes(plistlib.dumps(payload))
+        elif plist_path.exists():
+            plist_path.unlink(missing_ok=True)
+        return
+
+    desktop_file = _linux_autostart_file()
+    if enabled:
+        desktop_file.parent.mkdir(parents=True, exist_ok=True)
+        content = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Boltu\n"
+            "Comment=Bangla <-> English Voice Bridge\n"
+            f'Exec="{target}" --minimized\n'
+            "Terminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n"
+        )
+        desktop_file.write_text(content, encoding="utf-8")
+    elif desktop_file.exists():
+        desktop_file.unlink(missing_ok=True)
 
 
 def is_windows_autostart_enabled() -> bool:
-    """Return True if Boltu is registered in HKCU Windows startup."""
-    if sys.platform != "win32":
-        return False
-    import winreg
+    """Return True if Boltu is registered for system sign-in auto-start."""
+    if sys.platform == "win32":
+        import winreg
 
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_REG_PATH, 0, winreg.KEY_READ) as key:
-            value, _ = winreg.QueryValueEx(key, _REG_VALUE_NAME)
-            return bool(value)
-    except FileNotFoundError:
-        return False
-    except Exception as exc:
-        _LOGGER.debug("Startup registry query failed: %s", exc)
-        return False
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_REG_PATH, 0, winreg.KEY_READ) as key:
+                value, _ = winreg.QueryValueEx(key, _REG_VALUE_NAME)
+                return bool(value)
+        except FileNotFoundError:
+            return False
+        except Exception as exc:
+            _LOGGER.debug("Startup registry query failed: %s", exc)
+            return False
+
+    if sys.platform == "darwin":
+        return _macos_launch_agent_file().is_file()
+
+    return _linux_autostart_file().is_file()
 
 
 def _directory_size_kb(folder: Path) -> int:

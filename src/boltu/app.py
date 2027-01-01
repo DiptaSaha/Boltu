@@ -302,7 +302,7 @@ class BoltuController:
             return
 
         dlg = QtWidgets.QProgressDialog(
-            f"Downloading Boltu v{release.version} from GitHub Releases...",
+            "Downloading...",
             "",
             0,
             100,
@@ -360,7 +360,7 @@ class BoltuController:
         answer = QtWidgets.QMessageBox.question(
             self._studio,
             "Uninstall Boltu?",
-            "Remove Boltu, Start Menu / Desktop shortcuts, and Windows auto-start from this PC?",
+            "Remove Boltu, shortcuts, and system auto-start from this computer?",
         )
         if answer != QtWidgets.QMessageBox.StandardButton.Yes:
             return
