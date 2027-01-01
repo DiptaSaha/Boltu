@@ -43,9 +43,9 @@ _REG_VALUE_NAME = "Boltu"
 
 class _GUID(Structure):
     _fields_ = [
-        ("Data1", DWORD),
-        ("Data2", WORD),
-        ("Data3", WORD),
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
         ("Data4", c_ubyte * 8),
     ]
 

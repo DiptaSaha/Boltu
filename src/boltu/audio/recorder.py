@@ -5,9 +5,12 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import numpy as np
-import sounddevice as sd
+
+if TYPE_CHECKING:
+    import sounddevice as sd
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -130,6 +133,8 @@ class AudioRecorder:
             self._chunks.clear()
             self._total_samples = 0
             self._recording = True
+
+        import sounddevice as sd
 
         stream = sd.InputStream(
             samplerate=self.sample_rate,
