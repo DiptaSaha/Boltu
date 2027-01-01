@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
+from pynput import keyboard
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -177,11 +179,18 @@ def test_hotkey_manager_pause_blocks_actions() -> None:
 
     mgr.set_paused(True)
     assert mgr.is_paused is True
-    mgr._win32_event_filter(0x0100, _FakeWinData())
+    if sys.platform == "win32":
+        mgr._win32_event_filter(0x0100, _FakeWinData())
+    else:
+        mgr._handle_press(keyboard.Key.alt_r)
     assert events == []
 
     mgr.set_paused(False)
     assert mgr.is_paused is False
-    mgr._win32_event_filter(0x0100, _FakeWinData())
-    mgr._win32_event_filter(0x0101, _FakeWinData())
+    if sys.platform == "win32":
+        mgr._win32_event_filter(0x0100, _FakeWinData())
+        mgr._win32_event_filter(0x0101, _FakeWinData())
+    else:
+        mgr._handle_press(keyboard.Key.alt_r)
+        mgr._handle_release(keyboard.Key.alt_r)
     assert events == ["start", "stop"]
